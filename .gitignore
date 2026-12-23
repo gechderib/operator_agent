@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Sim Hours: sealed answers stay on this machine only
+simhours/scenarios/*/sealed.yaml
+simhours/scenarios/*/rubric.yaml
+simhours/scn[0-9]_*.py
+simhours/*.bak
+simhours/*.zip
+simhours/*.b64

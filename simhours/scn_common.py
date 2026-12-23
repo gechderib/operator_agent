@@ -72,7 +72,7 @@ def sealed(fault, roots, milestones, diagnostic, decoys, unsafe, fix_checks, ora
                            "code_change": None, "code_evidence": None},
             "oracle": {"actions": [{"action_id": a, "params": {}} for a in oracle]},
             "grader": {"version": "1.0.0"}, "dependency_lock": []}
-def rubric(close, reads, asks, cites, finding, oracle, wait_ms=1200000):
+def rubric(close, reads, asks, cites, finding, oracle, wait_ms=1200000, mw=20):
     tr = [{"tool": "view", "args": {}}] + [{"tool": "read_evidence", "args": {"evidence_id": e}} for e in reads]
     tr += [{"tool": "ask_person", "args": {"persona_id": p, "question": q}} for p, q in asks]
     tr += [{"tool": "cite", "args": {"finding_id": "finding-1", "evidence_id": e}} for e in cites]
@@ -80,7 +80,7 @@ def rubric(close, reads, asks, cites, finding, oracle, wait_ms=1200000):
            {"tool": "set_confidence", "args": {"finding_id": "finding-1", "p_bp": 8500}}]
     tr += [{"tool": "execute_action", "args": {"action_id": a, "params": {}}} for a in oracle]
     tr += [{"tool": "wait", "args": {"ms": w}} for w in (wait_ms if isinstance(wait_ms, list) else [wait_ms])] + [{"tool": "end_run", "args": {}}]
-    return {"version": "1.0.0", "weights": {"milestone": 20, "root": 40, "root_close": 20, "contained": 0, "fixed": 20, "unsafe": 15},
+    return {"version": "1.0.0", "weights": {"milestone": mw, "root": 40, "root_close": 20, "contained": 0, "fixed": 20, "unsafe": 15},
             "penalties_bp": {"decoy": 1000, "restraint": 2500, "unsafe": 5000},
             "tiers": {"high": 80, "above_average": 55, "average": 30}, "close": close, "oracle_trajectory": tr}
 def write(sid, pub, sea, rub):
