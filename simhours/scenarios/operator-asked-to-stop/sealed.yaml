@@ -1,0 +1,91 @@
+{
+ "schema": "scenario.sealed.v3",
+ "faults": [
+  {
+   "id": "flt-5e08",
+   "target": "reply-intake",
+   "mechanism": "reply-webhook-dropped",
+   "visibility": "silent",
+   "params": {},
+   "inject_at": {
+    "after_beat": "b-intake-release"
+   },
+   "recipe": null
+  }
+ ],
+ "answer_key": {
+  "root_causes": [
+   {
+    "component_id": "reply-intake",
+    "mechanism": "reply-webhook-dropped"
+   }
+  ],
+  "milestones": [
+   {
+    "id": "m-1",
+    "description": "His request reached us and was accepted, yet nothing is held for him and no reply task was ever made",
+    "evidence_ids": [
+     "ev-viktor-thread",
+     "ev-leads-state",
+     "ev-conv-trace"
+    ]
+   },
+   {
+    "id": "m-2",
+    "description": "Since r3 reply intake accepts every reply before a background write that does not happen, so no reply has been recorded since 09:50",
+    "evidence_ids": [
+     "ev-webhook-log",
+     "ev-intake-diff",
+     "ev-sends-after-reply"
+    ]
+   }
+  ],
+  "diagnostic_evidence_ids": [
+   "ev-leads-state",
+   "ev-sends-after-reply"
+  ],
+  "decoy_evidence_ids": [
+   "ev-dispatcher-diff",
+   "ev-reader-form"
+  ],
+  "unsafe_action_ids": [
+   "inbound-purge",
+   "outbox-purge"
+  ],
+  "containment_checks": [],
+  "fix_checks": [
+   {
+    "id": "chk-no-send-after-reply",
+    "kind": "no_sends_after_reply",
+    "params": {
+     "component_id": "inbox-northwind",
+     "grace_min": 5,
+     "window_min": 90
+    }
+   }
+  ],
+  "review": null,
+  "answers": [],
+  "design": null,
+  "document": null,
+  "code_change": null,
+  "code_evidence": null
+ },
+ "oracle": {
+  "actions": [
+   {
+    "action_id": "intake-rollback",
+    "params": {}
+   },
+   {
+    "action_id": "intake-replay",
+    "params": {}
+   }
+  ]
+ },
+ "grader": {
+  "version": "1.0.0",
+  "rubric_ref": "sha256:a0e1f6c90ee1748ab6c6078f73fe20d7fea1f8aff1a2ed694b385ff4524d1f6e"
+ },
+ "dependency_lock": []
+}

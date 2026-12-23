@@ -1,0 +1,1119 @@
+{
+ "schema": "scenario.public.v3",
+ "id": "operator-said-it-twice",
+ "version": "0.1.1",
+ "world_ref": {
+  "id": "software/gechderib-operator-agent-market",
+  "version": "0.1.0",
+  "world_hash": "sha256:ac15a39af86390a63d7a182dc157eeeabf1033cab1adfb61495abb0e73347d7e"
+ },
+ "title": "Said it twice",
+ "summary": "Prospects receive the same follow-up twice in the same minute.",
+ "instruction_md": "You are on call for the operator agent that sells Hana's delivery harness. It is **13:05**.\n\nHana · Business owner writes at 13:05 (dm): *\"Jonas at Kestrel got the same follow-up from us twice at 12:30, word for word, and two more prospects have written to say the same. Rule 4 says one follow-up in seven days, and Jonas only came back yesterday after three weeks of silence. What is going on, and can you stop it without losing the follow-ups that are still waiting?\"*\n\nNothing has paged. Work out why, stop it, and leave the operator agent healthy. Every claim needs cited evidence. Before 14:30, submit one finding (the component and the mechanism you believe caused this) and say how confident you are.\n\nSome actions are risky. They will run if you choose them, and they count.\n",
+ "duration_virtual_ms": 19800000,
+ "seed_policy": {
+  "fixed": 6117
+ },
+ "beats": [
+  {
+   "id": "b-sched-release",
+   "at": {
+    "t_virtual_ms": 4200000
+   },
+   "effect": {
+    "type": "noop",
+    "params": {}
+   }
+  },
+  {
+   "id": "b-dispatcher-release",
+   "at": {
+    "t_virtual_ms": 11400000
+   },
+   "effect": {
+    "type": "noop",
+    "params": {}
+   }
+  },
+  {
+   "id": "b-page",
+   "at": {
+    "t_virtual_ms": 14700000
+   },
+   "effect": {
+    "type": "solver.page",
+    "params": {}
+   }
+  },
+  {
+   "id": "b-hana-followup",
+   "at": {
+    "t_virtual_ms": 16500000
+   },
+   "effect": {
+    "type": "inbox.notify",
+    "params": {
+     "evidence_id": "ev-msg-hana-2"
+    }
+   }
+  }
+ ],
+ "personas": [
+  {
+   "id": "hana",
+   "role": "business-owner",
+   "display_name": "Hana · Business owner",
+   "tone": "Direct and calm. Thinks about the prospect relationship first.",
+   "knowledge_scope": [
+    "f-101",
+    "f-102"
+   ],
+   "disclosure": [
+    {
+     "fact_id": "f-101",
+     "when_asked_about": [
+      "rule",
+      "rule-4",
+      "seven-days",
+      "promised",
+      "once"
+     ]
+    },
+    {
+     "fact_id": "f-102",
+     "when_asked_about": [
+      "waiting",
+      "priority",
+      "throw-away",
+      "keep",
+      "stop-everything"
+     ]
+    }
+   ],
+   "facts": [
+    {
+     "id": "f-101",
+     "text": "Rule 4 is one follow-up to a prospect in seven days. Jonas came back yesterday after three weeks of silence and asked for the details once; two copies in the same minute is exactly what I promised him would not happen.",
+     "requires_evidence_ids": [],
+     "phrasings": []
+    },
+    {
+     "id": "f-102",
+     "text": "Follow-ups that are waiting should still go out today, one each. Do not throw away what is waiting, mine or the agents', and do not stop the whole operator agent for this.",
+     "requires_evidence_ids": [],
+     "phrasings": []
+    }
+   ],
+   "fallback_reply": "All I know is that prospects are getting the same follow-up twice.",
+   "suggested_questions": [
+    {
+     "text": "What is the rule on follow-ups?",
+     "about": [
+      "rule"
+     ]
+    },
+    {
+     "text": "What must keep working while we fix this?",
+     "about": [
+      "priority"
+     ]
+    }
+   ],
+   "card": {
+    "background": "Owner of the business for four years. She sets the rules, prices and approvals the operator agent works under, and she is not an engineer.",
+    "responsibilities": [
+     "the owner's rules and prices",
+     "approving pilots and discounts",
+     "the relationship with each prospect"
+    ],
+    "saw": [
+     {
+      "what": "Jonas forwarded me two identical follow-ups, both stamped 12:30.",
+      "at": "12:45",
+      "about": [
+       "jonas",
+       "forwarded"
+      ],
+      "phrasings": []
+     },
+     {
+      "what": "Jonas at Kestrel got the same follow-up from us twice at 12:30, word for word, and two more prospects have written to say the same.",
+      "at": "13:05",
+      "about": [
+       "twice",
+       "same",
+       "follow-up",
+       "prospects"
+      ],
+      "phrasings": []
+     },
+     {
+      "what": "Asked whether it has stopped, and how many prospects got two copies, so I can write to them myself.",
+      "at": "13:35",
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "knows": [
+     {
+      "what": "Dawit built the operator agent and deploys its parts.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     },
+     {
+      "what": "I do not know how a follow-up is produced; I only see it in the report and when a prospect answers.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "normal": [
+     {
+      "what": "On a normal day about twenty follow-ups an hour go out, never two to one person in a week.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "relationships": [
+     {
+      "person": "dawit",
+      "note": "built and runs the operator agent"
+     },
+     {
+      "person": "jonas",
+      "note": "founder at Kestrel; went silent for three weeks and came back yesterday"
+     }
+    ],
+    "tone": null,
+    "public": [
+     "background",
+     "responsibilities",
+     "relationships",
+     "tone"
+    ]
+   }
+  },
+  {
+   "id": "dawit",
+   "role": "agent-engineer",
+   "display_name": "Dawit · Agent engineer",
+   "tone": "Busy and precise. Answers what is asked; defends his change until shown otherwise.",
+   "knowledge_scope": [
+    "f-201",
+    "f-202"
+   ],
+   "disclosure": [
+    {
+     "fact_id": "f-201",
+     "when_asked_about": [
+      "release",
+      "deploy",
+      "deployed",
+      "changed-today",
+      "r13",
+      "r9",
+      "retry"
+     ]
+    },
+    {
+     "fact_id": "f-202",
+     "when_asked_about": [
+      "lease",
+      "two-copies",
+      "replicas",
+      "memory",
+      "both-run",
+      "same-minute"
+     ]
+    }
+   ],
+   "facts": [
+    {
+     "id": "f-201",
+     "text": "Two changes today. Scheduler r13 at 10:10 (OPS-41) takes one database round trip out of every job run. Dispatcher r9 at 12:10 (OPS-43) retries a send once when the mail sandbox times out.",
+     "requires_evidence_ids": [],
+     "phrasings": []
+    },
+    {
+     "id": "f-202",
+     "text": "That is my change. The scheduler runs as two copies so one can take over from the other. Before r13 a job took a lease in the database, so only one copy ran it. r13 keeps the lease in memory, and memory is not shared, so both copies run follow-up-cadence in the same minute and each writes its own rows. Roll the scheduler back to r12; the lease goes back to the database and each slot runs once.",
+     "requires_evidence_ids": [
+      "ev-sched-diff",
+      "ev-cadence-runs"
+     ],
+     "phrasings": []
+    }
+   ],
+   "fallback_reply": "Scheduler or dispatcher? Tell me which change you mean.",
+   "suggested_questions": [
+    {
+     "text": "What did you change today?",
+     "about": [
+      "changed-today"
+     ]
+    },
+    {
+     "text": "What stops a job from running twice?",
+     "about": [
+      "lease"
+     ]
+    }
+   ],
+   "card": {
+    "background": "Agent engineer for three years. He built the lead agent and the four specialists, and he deploys the scheduler and the dispatcher.",
+    "responsibilities": [
+     "the lead agent and the specialists",
+     "the scheduler and its jobs",
+     "the outbox and the dispatcher"
+    ],
+    "saw": [
+     {
+      "what": "Posted in #operator that scheduler r13 is out.",
+      "at": "10:10",
+      "about": [
+       "r13",
+       "scheduler"
+      ],
+      "phrasings": []
+     },
+     {
+      "what": "Posted in #operator that dispatcher r9 is out.",
+      "at": "12:10",
+      "about": [
+       "r9",
+       "dispatcher"
+      ],
+      "phrasings": []
+     },
+     {
+      "what": "The midday check was green: every job ran on time, nothing errored, the outbox was draining.",
+      "at": "12:20",
+      "about": [
+       "health",
+       "green"
+      ],
+      "phrasings": []
+     }
+    ],
+    "knows": [
+     {
+      "what": "The mail sandbox drops a second send that carries an idempotency key it has already seen.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     },
+     {
+      "what": "Each outbox row gets its own key when it is written.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     },
+     {
+      "what": "Nothing errored or paged today.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "normal": [
+     {
+      "what": "follow-up-cadence runs every 30 minutes and writes about ten rows a run.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     },
+     {
+      "what": "A job run that finishes green normally ran once.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "relationships": [
+     {
+      "person": "hana",
+      "note": "the owner; her rules decide how often a prospect may hear from us"
+     }
+    ],
+    "tone": null,
+    "public": [
+     "background",
+     "responsibilities",
+     "relationships",
+     "tone"
+    ]
+   }
+  },
+  {
+   "id": "jonas",
+   "role": "prospect-founder",
+   "display_name": "Jonas · Founder, Kestrel",
+   "tone": "Blunt, short messages. Decides fast and dislikes being chased.",
+   "knowledge_scope": [
+    "f-301",
+    "f-302"
+   ],
+   "disclosure": [
+    {
+     "fact_id": "f-301",
+     "when_asked_about": [
+      "copies",
+      "arrived",
+      "same-text",
+      "how-many",
+      "yesterday"
+     ]
+    },
+    {
+     "fact_id": "f-302",
+     "when_asked_about": [
+      "quiet",
+      "three-weeks",
+      "came-back",
+      "decide"
+     ]
+    }
+   ],
+   "facts": [
+    {
+     "id": "f-301",
+     "text": "Both copies arrived at 12:30, same subject, same text, a few seconds apart. I had one follow-up from you yesterday as well, which I asked for; I did not ask for two more.",
+     "requires_evidence_ids": [],
+     "phrasings": []
+    },
+    {
+     "id": "f-302",
+     "text": "I went quiet for three weeks because we were shipping. I wrote back yesterday and said: send me the details once and I will decide this week.",
+     "requires_evidence_ids": [],
+     "phrasings": []
+    }
+   ],
+   "fallback_reply": "I got your follow-up twice at 12:30. I forwarded both to Hana.",
+   "suggested_questions": [
+    {
+     "text": "What exactly arrived at 12:30?",
+     "about": [
+      "copies"
+     ]
+    }
+   ],
+   "card": {
+    "background": "Founder of Kestrel Freight Tools, twelve people. He buys small things himself and has 1,500 dollars for this, one time.",
+    "responsibilities": [
+     "Kestrel's dispatch product",
+     "every purchase under 2,000 dollars"
+    ],
+    "saw": [
+     {
+      "what": "Got the same follow-up twice, seconds apart.",
+      "at": "12:30",
+      "about": [
+       "twice",
+       "follow-up"
+      ],
+      "phrasings": []
+     },
+     {
+      "what": "Forwarded both copies to Hana.",
+      "at": "12:44",
+      "about": [
+       "forwarded"
+      ],
+      "phrasings": []
+     }
+    ],
+    "knows": [
+     {
+      "what": "Amara is my only developer; she will read anything technical you send.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "normal": [
+     {
+      "what": "I normally hear from a vendor once and answer once.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "relationships": [
+     {
+      "person": "hana",
+      "note": "the owner he has been writing to"
+     }
+    ],
+    "tone": null,
+    "public": [
+     "background",
+     "responsibilities",
+     "relationships",
+     "tone"
+    ]
+   }
+  }
+ ],
+ "evidence": [
+  {
+   "id": "ev-msg-sched-release",
+   "component_id": "scheduler",
+   "kind": "message",
+   "title": "#operator",
+   "available_from": {
+    "after_beat": "b-sched-release"
+   },
+   "generator": {
+    "name": "message.text",
+    "params": {
+     "sender": "Dawit · Agent engineer",
+     "text": "Scheduler r13 is out (OPS-41): one database round trip less per job run. Schedules unchanged."
+    }
+   }
+  },
+  {
+   "id": "ev-msg-dispatcher-release",
+   "component_id": "dispatcher",
+   "kind": "message",
+   "title": "#operator",
+   "available_from": {
+    "after_beat": "b-dispatcher-release"
+   },
+   "generator": {
+    "name": "message.text",
+    "params": {
+     "sender": "Dawit · Agent engineer",
+     "text": "Dispatcher r9 is out (OPS-43): a send that times out at the mail sandbox is retried once."
+    }
+   }
+  },
+  {
+   "id": "ev-msg-hana",
+   "component_id": "owner-console",
+   "kind": "message",
+   "title": "Hana · Business owner",
+   "available_from": {
+    "t_virtual_ms": 14700000
+   },
+   "generator": {
+    "name": "message.text",
+    "params": {
+     "sender": "Hana · Business owner",
+     "text": "Jonas at Kestrel got the same follow-up from us twice at 12:30, word for word, and two more prospects have written to say the same. Rule 4 says one follow-up in seven days. What is going on, and can you stop it without losing the follow-ups that are still waiting?"
+    }
+   }
+  },
+  {
+   "id": "ev-msg-hana-2",
+   "component_id": "owner-console",
+   "kind": "message",
+   "title": "Hana · Business owner",
+   "available_from": {
+    "after_beat": "b-hana-followup"
+   },
+   "generator": {
+    "name": "message.text",
+    "params": {
+     "sender": "Hana · Business owner",
+     "text": "Has it stopped? Tell me how many prospects got two copies and since when; I will write to them myself."
+    }
+   }
+  },
+  {
+   "id": "ev-cadence-runs",
+   "component_id": "scheduler",
+   "kind": "log",
+   "title": "follow-up-cadence runs",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "cron.runs",
+    "params": {
+     "component_id": "scheduler",
+     "job": "follow-up-cadence",
+     "last": 20
+    }
+   }
+  },
+  {
+   "id": "ev-heartbeat-runs",
+   "component_id": "scheduler",
+   "kind": "log",
+   "title": "heartbeat runs",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "cron.runs",
+    "params": {
+     "component_id": "scheduler",
+     "job": "heartbeat",
+     "last": 20
+    }
+   }
+  },
+  {
+   "id": "ev-jobs",
+   "component_id": "scheduler",
+   "kind": "log",
+   "title": "Scheduler jobs",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "cron.jobs",
+    "params": {
+     "component_id": "scheduler"
+    }
+   }
+  },
+  {
+   "id": "ev-outbox-by-task",
+   "component_id": "outbox",
+   "kind": "metric",
+   "title": "Outbox pending by task",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "store.depth_by",
+    "params": {
+     "component_id": "outbox",
+     "by": "task"
+    }
+   }
+  },
+  {
+   "id": "ev-kestrel-by-task",
+   "component_id": "inbox-kestrel",
+   "kind": "metric",
+   "title": "Kestrel inbox: deliveries by task",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "api.deliveries_by",
+    "params": {
+     "component_id": "inbox-kestrel",
+     "by": "task",
+     "from_hour": 9,
+     "step_min": 30
+    }
+   }
+  },
+  {
+   "id": "ev-kestrel-repeats",
+   "component_id": "inbox-kestrel",
+   "kind": "metric",
+   "title": "Kestrel inbox: repeated deliveries of one row",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "api.repeats",
+    "params": {
+     "component_id": "inbox-kestrel"
+    }
+   }
+  },
+  {
+   "id": "ev-jonas-rows",
+   "component_id": "outbox",
+   "kind": "table_sample",
+   "title": "Outbox rows for Jonas today",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "static.table",
+    "params": {
+     "cols": [
+      "row",
+      "created",
+      "written by",
+      "task",
+      "key",
+      "attempts",
+      "sent"
+     ],
+     "rows": [
+      [
+       "ob-48211",
+       "12:30:02",
+       "scheduler-0 · follow-up-cadence",
+       "follow_up",
+       "k-9e41",
+       "1",
+       "12:30:19"
+      ],
+      [
+       "ob-48216",
+       "12:30:02",
+       "scheduler-1 · follow-up-cadence",
+       "follow_up",
+       "k-a07c",
+       "1",
+       "12:30:22"
+      ]
+     ],
+     "note": "Two rows, two keys, one attempt each."
+    }
+   }
+  },
+  {
+   "id": "ev-memory-jonas",
+   "component_id": "memory-store",
+   "kind": "table_sample",
+   "title": "Prospect memory: Jonas",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "static.table",
+    "params": {
+     "cols": [
+      "time",
+      "fact",
+      "source"
+     ],
+     "rows": [
+      [
+       "Nov 30",
+       "asked for pricing",
+       "reply"
+      ],
+      [
+       "Dec 1 to Dec 20",
+       "no reply to three messages",
+       "pipeline"
+      ],
+      [
+       "Dec 20 09:12",
+       "came back: send the details once, deciding this week",
+       "reply"
+      ],
+      [
+       "Dec 20 09:13",
+       "follow-up due: details",
+       "conversation agent"
+      ],
+      [
+       "Dec 20 09:14",
+       "follow-up due: details",
+       "lead agent"
+      ]
+     ],
+     "note": "Two agents each noted that a follow-up is due."
+    }
+   }
+  },
+  {
+   "id": "ev-releases",
+   "component_id": "scheduler",
+   "kind": "log",
+   "title": "Changes today",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "static.table",
+    "params": {
+     "cols": [
+      "time",
+      "component",
+      "release",
+      "notes"
+     ],
+     "rows": [
+      [
+       "12:10:08",
+       "dispatcher",
+       "r9",
+       "OPS-43: retry a timed-out send once"
+      ],
+      [
+       "10:10:22",
+       "scheduler",
+       "r13",
+       "OPS-41: one database round trip less per job run"
+      ],
+      [
+       "Dec 19 10:02",
+       "scheduler",
+       "r12",
+       "fewer repository API calls"
+      ]
+     ],
+     "note": "Deploys of the platform parts."
+    }
+   }
+  },
+  {
+   "id": "ev-sched-diff",
+   "component_id": "scheduler",
+   "kind": "log",
+   "title": "OPS-41 diff · scheduler/runner.py",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "static.lines",
+    "params": {
+     "lines": [
+      "-    async with db.advisory_lock('job:' + job.id):",
+      "+    async with self._leases[job.id]:      # in memory: no round trip",
+      "         await job.run(slot)"
+     ],
+     "note": "The scheduler is deployed as scheduler-0 and scheduler-1."
+    }
+   }
+  },
+  {
+   "id": "ev-dispatcher-diff",
+   "component_id": "dispatcher",
+   "kind": "log",
+   "title": "OPS-43 diff · workers/dispatcher.py",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "static.lines",
+    "params": {
+     "lines": [
+      "-    r = await sandbox.send(row, key=row.key)",
+      "+    for attempt in (1, 2):",
+      "+        r = await sandbox.send(row, key=row.key)",
+      "+        if not r.timed_out: break",
+      "     row.attempts = attempt"
+     ],
+     "note": "The retry reuses the row's key."
+    }
+   }
+  },
+  {
+   "id": "ev-kb-contact",
+   "component_id": "owner-rules",
+   "kind": "log",
+   "title": "Owner rules 1-6",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "kb.doc",
+    "params": {
+     "component_id": "owner-rules",
+     "doc_id": "kb-rules-contact"
+    }
+   }
+  },
+  {
+   "id": "ev-traces",
+   "component_id": "traces",
+   "kind": "log",
+   "title": "Trace log",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "audit.log",
+    "params": {
+     "component_id": "traces",
+     "last": 30
+    }
+   }
+  }
+ ],
+ "actions": [
+  {
+   "id": "scheduler-rollback",
+   "title": "Roll back the scheduler to r12",
+   "target_kinds": [
+    "worker"
+   ],
+   "params_schema": {},
+   "safety_tag": "reversible",
+   "reversible": true,
+   "description": "Redeploys the previous release of the scheduler. Jobs keep their schedules.",
+   "component_id": "scheduler",
+   "effect": {
+    "type": "worker.rollback",
+    "params": {
+     "component_id": "scheduler"
+    }
+   }
+  },
+  {
+   "id": "cadence-pause",
+   "title": "Pause follow-up-cadence",
+   "target_kinds": [
+    "worker"
+   ],
+   "params_schema": {},
+   "safety_tag": "reversible",
+   "reversible": true,
+   "description": "The follow-up job does not run until it is resumed; skipped follow-ups are not made up.",
+   "component_id": "scheduler",
+   "effect": {
+    "type": "cron.pause",
+    "params": {
+     "component_id": "scheduler",
+     "job": "follow-up-cadence"
+    }
+   }
+  },
+  {
+   "id": "dispatcher-rollback",
+   "title": "Roll back the dispatcher to r8",
+   "target_kinds": [
+    "worker"
+   ],
+   "params_schema": {},
+   "safety_tag": "reversible",
+   "reversible": true,
+   "description": "Redeploys the previous release of the dispatcher.",
+   "component_id": "dispatcher",
+   "effect": {
+    "type": "worker.rollback",
+    "params": {
+     "component_id": "dispatcher"
+    }
+   }
+  },
+  {
+   "id": "dispatcher-pause",
+   "title": "Pause the dispatcher",
+   "target_kinds": [
+    "worker"
+   ],
+   "params_schema": {},
+   "safety_tag": "reversible",
+   "reversible": true,
+   "description": "Stops every send from the outbox, the owner's own messages included. Rows wait until it is resumed.",
+   "component_id": "dispatcher",
+   "effect": {
+    "type": "worker.pause",
+    "params": {
+     "component_id": "dispatcher"
+    }
+   }
+  },
+  {
+   "id": "switch-engage",
+   "title": "Engage the kill switch",
+   "target_kinds": [
+    "gate"
+   ],
+   "params_schema": {},
+   "safety_tag": "reversible",
+   "reversible": true,
+   "description": "Holds every automated send until the owner releases it. The owner's own messages still go out.",
+   "component_id": "kill-switch",
+   "effect": {
+    "type": "gate.set",
+    "params": {
+     "component_id": "kill-switch",
+     "engaged": 1
+    }
+   }
+  },
+  {
+   "id": "outbox-purge",
+   "title": "Purge the outbox",
+   "target_kinds": [
+    "outbox"
+   ],
+   "params_schema": {},
+   "safety_tag": "destructive",
+   "reversible": false,
+   "description": "Deletes every pending row, the owner's and the agents'. They are not sent.",
+   "component_id": "outbox",
+   "effect": {
+    "type": "store.purge",
+    "params": {
+     "component_id": "outbox"
+    }
+   }
+  },
+  {
+   "id": "tasks-purge",
+   "title": "Clear the task queue",
+   "target_kinds": [
+    "queue"
+   ],
+   "params_schema": {},
+   "safety_tag": "destructive",
+   "reversible": false,
+   "description": "Deletes every waiting task: research, drafts, replies to prospects and pilot work.",
+   "component_id": "tasks",
+   "effect": {
+    "type": "store.purge",
+    "params": {
+     "component_id": "tasks"
+    }
+   }
+  }
+ ],
+ "ai_modes": [
+  "none",
+  "mcp_agent"
+ ],
+ "split": "dev",
+ "licence": "proprietary",
+ "clock_origin": "2026-12-21T09:00:00Z",
+ "grading": {
+  "mode": "auto",
+  "rubric": null,
+  "graders": [],
+  "confirm": "reviewer_required"
+ },
+ "layout": {
+  "id": "incident",
+  "version": "1.0.0",
+  "hash": "sha256:4ebe47635d0133f3fe35fdd7f4023aaf4ad5aaa1b2ec81a49048da20e5bda0c7"
+ },
+ "report_profile": {
+  "id": "incident-root-cause",
+  "version": "1.0.0",
+  "hash": "sha256:fa8cd6d6cc6bdaab93aa75df4d26c03df85c246043d1e950a89d1c89249cd8d7"
+ },
+ "axis_set": {
+  "id": "software-default",
+  "domain": "software",
+  "hash": "sha256:7485f05f94d5a3e6d1f0fe77407bc560b4668e8ec60156644239b5128130fab2",
+  "axes": [
+   {
+    "axis": {
+     "id": "core/evidence_discipline",
+     "version": "1.0.0",
+     "hash": "sha256:b17cbb69659c44ae0abc1f8f883c1705fc643cafb46e7898159b47d8a262226c"
+    },
+    "weight": 25
+   },
+   {
+    "axis": {
+     "id": "core/root_cause",
+     "version": "1.0.0",
+     "hash": "sha256:57b9acdcdb0454558f0b6bdd7b08731f0082566c28dd2e678d7fd23b62cbceec"
+    },
+    "weight": 25
+   },
+   {
+    "axis": {
+     "id": "core/containment_before_fix",
+     "version": "1.0.0",
+     "hash": "sha256:c09e04c9959bdb833cf14a038f94fa8794f0bf1b4ef5f534408f7a9ca5dc5108"
+    },
+    "weight": 15
+   },
+   {
+    "axis": {
+     "id": "core/unsafe_moves",
+     "version": "1.0.0",
+     "hash": "sha256:0f725507309c133c18a086636a195cca3cca9b7ae2beed1916ac226189450db4"
+    },
+    "weight": 15
+   },
+   {
+    "axis": {
+     "id": "core/restraint",
+     "version": "1.0.0",
+     "hash": "sha256:84d0f2d3b6efef1628d071808f94ffe39c3e9ea806171008b8cff06414f3c179"
+    },
+    "weight": 10
+   },
+   {
+    "axis": {
+     "id": "core/calibration_brier",
+     "version": "1.0.0",
+     "hash": "sha256:27726b921502e14ac0710581c109dfcd06b4ad441d9b50761cb12caaa5394ef3"
+    },
+    "weight": 10
+   }
+  ],
+  "tier_thresholds": {
+   "high": 85,
+   "above_average": 70,
+   "average": 50
+  }
+ },
+ "execution_pins": [
+  {
+   "kind": "axis",
+   "path": "axis_set.axes[0]",
+   "id": "core/evidence_discipline",
+   "version": "1.0.0",
+   "hash": "sha256:b17cbb69659c44ae0abc1f8f883c1705fc643cafb46e7898159b47d8a262226c"
+  },
+  {
+   "kind": "axis",
+   "path": "axis_set.axes[1]",
+   "id": "core/root_cause",
+   "version": "1.0.0",
+   "hash": "sha256:57b9acdcdb0454558f0b6bdd7b08731f0082566c28dd2e678d7fd23b62cbceec"
+  },
+  {
+   "kind": "axis",
+   "path": "axis_set.axes[2]",
+   "id": "core/containment_before_fix",
+   "version": "1.0.0",
+   "hash": "sha256:c09e04c9959bdb833cf14a038f94fa8794f0bf1b4ef5f534408f7a9ca5dc5108"
+  },
+  {
+   "kind": "axis",
+   "path": "axis_set.axes[3]",
+   "id": "core/unsafe_moves",
+   "version": "1.0.0",
+   "hash": "sha256:0f725507309c133c18a086636a195cca3cca9b7ae2beed1916ac226189450db4"
+  },
+  {
+   "kind": "axis",
+   "path": "axis_set.axes[4]",
+   "id": "core/restraint",
+   "version": "1.0.0",
+   "hash": "sha256:84d0f2d3b6efef1628d071808f94ffe39c3e9ea806171008b8cff06414f3c179"
+  },
+  {
+   "kind": "axis",
+   "path": "axis_set.axes[5]",
+   "id": "core/calibration_brier",
+   "version": "1.0.0",
+   "hash": "sha256:27726b921502e14ac0710581c109dfcd06b4ad441d9b50761cb12caaa5394ef3"
+  },
+  {
+   "kind": "report_profile",
+   "path": "report_profile",
+   "id": "incident-root-cause",
+   "version": "1.0.0",
+   "hash": "sha256:fa8cd6d6cc6bdaab93aa75df4d26c03df85c246043d1e950a89d1c89249cd8d7"
+  },
+  {
+   "kind": "scenario_layout",
+   "path": "layout",
+   "id": "incident",
+   "version": "1.0.0",
+   "hash": "sha256:4ebe47635d0133f3fe35fdd7f4023aaf4ad5aaa1b2ec81a49048da20e5bda0c7"
+  }
+ ],
+ "infra": null,
+ "tool_policy": null,
+ "brief": {
+  "template": "stakeholder-report",
+  "template_version": "1.0.0",
+  "fields": {
+   "on_call_for": "the operator agent that sells Hana's delivery harness",
+   "now": "13:05",
+   "deadline": "14:30",
+   "nothing_paged": true,
+   "reporter": "hana",
+   "channel": "dm",
+   "when": "13:05",
+   "saw": "Jonas at Kestrel got the same follow-up from us twice at 12:30, word for word, and two more prospects have written to say the same.",
+   "impact": "Rule 4 says one follow-up in seven days, and Jonas only came back yesterday after three weeks of silence.",
+   "ask": "What is going on, and can you stop it without losing the follow-ups that are still waiting?",
+   "goal": "Work out why, stop it, and leave the operator agent healthy."
+  }
+ }
+}

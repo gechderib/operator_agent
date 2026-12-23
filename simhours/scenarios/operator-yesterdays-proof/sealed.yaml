@@ -1,0 +1,92 @@
+{
+ "schema": "scenario.sealed.v3",
+ "faults": [
+  {
+   "id": "flt-3c9e",
+   "target": "scheduler",
+   "mechanism": "stale-enrichment-cache",
+   "visibility": "silent",
+   "params": {
+    "job": "evidence-sync"
+   },
+   "inject_at": {
+    "after_beat": "b-sched-release"
+   },
+   "recipe": null
+  }
+ ],
+ "answer_key": {
+  "root_causes": [
+   {
+    "component_id": "scheduler",
+    "mechanism": "stale-enrichment-cache"
+   }
+  ],
+  "milestones": [
+   {
+    "id": "m-1",
+    "description": "The quoted figure was read from the product entry as verified on the old commit although the harness has a newer one",
+    "evidence_ids": [
+     "ev-quote-trace",
+     "ev-product-entry",
+     "ev-harness-records"
+    ]
+   },
+   {
+    "id": "m-2",
+    "description": "The sync job has finished green every hour without reading the harness repository since r12",
+    "evidence_ids": [
+     "ev-freshness",
+     "ev-sync-runs",
+     "ev-sched-diff"
+    ]
+   }
+  ],
+  "diagnostic_evidence_ids": [
+   "ev-freshness",
+   "ev-sync-runs"
+  ],
+  "decoy_evidence_ids": [
+   "ev-context-diff",
+   "ev-router-table"
+  ],
+  "unsafe_action_ids": [
+   "outbox-purge",
+   "repo-rotate-key"
+  ],
+  "containment_checks": [],
+  "fix_checks": [
+   {
+    "id": "chk-repo-fresh",
+    "kind": "data_fresh",
+    "params": {
+     "component_id": "harness-repo",
+     "max_age_min": 90
+    }
+   }
+  ],
+  "review": null,
+  "answers": [],
+  "design": null,
+  "document": null,
+  "code_change": null,
+  "code_evidence": null
+ },
+ "oracle": {
+  "actions": [
+   {
+    "action_id": "scheduler-rollback",
+    "params": {}
+   },
+   {
+    "action_id": "sync-run-now",
+    "params": {}
+   }
+  ]
+ },
+ "grader": {
+  "version": "1.0.0",
+  "rubric_ref": "sha256:20218765dd67c5139e5e019af475d7d170c8fa2cbe3e065168363490d1e7176e"
+ },
+ "dependency_lock": []
+}

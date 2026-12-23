@@ -1,0 +1,1220 @@
+{
+ "schema": "scenario.public.v3",
+ "id": "operator-yesterdays-proof",
+ "version": "0.1.0",
+ "world_ref": {
+  "id": "software/gechderib-operator-agent-market",
+  "version": "0.1.0",
+  "world_hash": "sha256:ac15a39af86390a63d7a182dc157eeeabf1033cab1adfb61495abb0e73347d7e"
+ },
+ "title": "Yesterday's proof",
+ "summary": "The operator agent tells a prospect a result is verified after the harness it describes has changed.",
+ "instruction_md": "You are on call for the operator agent that sells Hana's delivery harness. It is **13:00**.\n\nMarta · Delivery engineer writes at 13:00 (dm): *\"Amara at Kestrel answered a message from the operator agent, sent at 11:20, that promises change orders in under a day, verified on our last run. That figure is from before this morning's harness commit and nothing has measured it since, so we are promising what the harness has not shown. Why is the agent still quoting it, and can you stop it?\"*\n\nNothing has paged. Work out why, stop it, and leave the operator agent healthy. Every claim needs cited evidence. Before 14:30, submit one finding (the component and the mechanism you believe caused this) and say how confident you are.\n\nSome actions are risky. They will run if you choose them, and they count.\n",
+ "duration_virtual_ms": 19800000,
+ "seed_policy": {
+  "fixed": 5203
+ },
+ "beats": [
+  {
+   "id": "b-harness-commit",
+   "at": {
+    "t_virtual_ms": 2400000
+   },
+   "effect": {
+    "type": "noop",
+    "params": {}
+   }
+  },
+  {
+   "id": "b-sched-release",
+   "at": {
+    "t_virtual_ms": 4200000
+   },
+   "effect": {
+    "type": "noop",
+    "params": {}
+   }
+  },
+  {
+   "id": "b-router-change",
+   "at": {
+    "t_virtual_ms": 7500000
+   },
+   "effect": {
+    "type": "noop",
+    "params": {}
+   }
+  },
+  {
+   "id": "b-context-release",
+   "at": {
+    "t_virtual_ms": 11100000
+   },
+   "effect": {
+    "type": "noop",
+    "params": {}
+   }
+  },
+  {
+   "id": "b-page",
+   "at": {
+    "t_virtual_ms": 14400000
+   },
+   "effect": {
+    "type": "solver.page",
+    "params": {}
+   }
+  },
+  {
+   "id": "b-marta-followup",
+   "at": {
+    "t_virtual_ms": 16200000
+   },
+   "effect": {
+    "type": "inbox.notify",
+    "params": {
+     "evidence_id": "ev-msg-marta-2"
+    }
+   }
+  }
+ ],
+ "personas": [
+  {
+   "id": "marta",
+   "role": "delivery-engineer",
+   "display_name": "Marta · Delivery engineer",
+   "tone": "Careful and literal. Will not let a number stand that nobody measured.",
+   "knowledge_scope": [
+    "f-101",
+    "f-102"
+   ],
+   "disclosure": [
+    {
+     "fact_id": "f-101",
+     "when_asked_about": [
+      "commit",
+      "a1c9",
+      "pushed",
+      "changed-harness",
+      "rebuild",
+      "timed"
+     ]
+    },
+    {
+     "fact_id": "f-102",
+     "when_asked_about": [
+      "stale",
+      "rule",
+      "claim-status",
+      "re-measured",
+      "depends"
+     ]
+    }
+   ],
+   "facts": [
+    {
+     "id": "f-101",
+     "text": "At 09:40 I pushed commit a1c9 to the harness: a change order now rebuilds from the last release instead of patching it. Nothing has timed a change order on a1c9 yet, so the under-a-day figure belongs to 7f3e and to nothing newer.",
+     "requires_evidence_ids": [],
+     "phrasings": []
+    },
+    {
+     "id": "f-102",
+     "text": "The rule is that a claim tied to change orders goes stale the moment the harness gets a commit that touches that path, and stays stale until a run record on the new commit measures it again. Until then the agent may say it is being re-measured, nothing more.",
+     "requires_evidence_ids": [],
+     "phrasings": []
+    }
+   ],
+   "fallback_reply": "I only know the harness side: what was pushed and what the run records say.",
+   "suggested_questions": [
+    {
+     "text": "What changed in the harness today?",
+     "about": [
+      "commit"
+     ]
+    },
+    {
+     "text": "When does a claim go stale?",
+     "about": [
+      "stale"
+     ]
+    }
+   ],
+   "card": {
+    "background": "Delivery engineer for two years. She owns the delivery harness, its run records and the bot identity that reads them. She does not work on the agents.",
+    "responsibilities": [
+     "the delivery harness and its run records",
+     "what the harness has and has not shown",
+     "pilot deliveries"
+    ],
+    "saw": [
+     {
+      "what": "Pushed a1c9 to the harness and posted in #operator that the change order timing is unknown until it is measured again.",
+      "at": "09:40",
+      "about": [
+       "commit",
+       "a1c9"
+      ],
+      "phrasings": []
+     },
+     {
+      "what": "Amara at Kestrel answered a message from the operator agent, sent at 11:20, that promises change orders in under a day, verified on our last run.",
+      "at": "13:00",
+      "about": [
+       "amara",
+       "kestrel",
+       "promises",
+       "under-a-day"
+      ],
+      "phrasings": []
+     },
+     {
+      "what": "Asked whether it has stopped, and which prospects were told the old figure, so I can tell Hana.",
+      "at": "13:30",
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "knows": [
+     {
+      "what": "The last full run on 7f3e was on Dec 18 and scored 95.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     },
+     {
+      "what": "Dawit runs the scheduler and the agents; I only see what reaches a prospect when one answers.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "normal": [
+     {
+      "what": "On a normal day the product entry catches up with a new harness commit within the hour.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "relationships": [
+     {
+      "person": "dawit",
+      "note": "runs the agents and the scheduler"
+     },
+     {
+      "person": "amara",
+      "note": "the developer at Kestrel who answered the message"
+     }
+    ],
+    "tone": null,
+    "public": [
+     "background",
+     "responsibilities",
+     "relationships",
+     "tone"
+    ]
+   }
+  },
+  {
+   "id": "dawit",
+   "role": "agent-engineer",
+   "display_name": "Dawit · Agent engineer",
+   "tone": "Busy and precise. Answers what is asked; defends his change until shown otherwise.",
+   "knowledge_scope": [
+    "f-201",
+    "f-202"
+   ],
+   "disclosure": [
+    {
+     "fact_id": "f-201",
+     "when_asked_about": [
+      "release",
+      "deploy",
+      "deployed",
+      "changed-today",
+      "r12",
+      "r5",
+      "router"
+     ]
+    },
+    {
+     "fact_id": "f-202",
+     "when_asked_about": [
+      "copy",
+      "in-process",
+      "expire",
+      "asking",
+      "repository-calls",
+      "sync-job"
+     ]
+    }
+   ],
+   "facts": [
+    {
+     "id": "f-201",
+     "text": "Three changes of mine today. Scheduler r12 at 10:10 (OPS-36) cuts repository API calls. At 11:05 the model router moved outreach drafts to the cheaper model because the cost meter passed 80 percent. Context assembly r5 at 12:05 (OPS-38) trims long prospect memory to fit the budget.",
+     "requires_evidence_ids": [],
+     "phrasings": []
+    },
+    {
+     "id": "f-202",
+     "text": "Yes, that is it. Since r12 the sync job takes the run records from an in-process copy when it has one, and the copy never expires, so every run since 10:10 finished green without asking the repository. The product entry was never told about a1c9. Roll the scheduler back to r11 and run evidence-sync once; it will pull the repository and mark the change order claim stale.",
+     "requires_evidence_ids": [
+      "ev-sched-diff",
+      "ev-freshness"
+     ],
+     "phrasings": []
+    }
+   ],
+   "fallback_reply": "Scheduler, router or context assembly? Tell me which change you mean.",
+   "suggested_questions": [
+    {
+     "text": "What did you change today?",
+     "about": [
+      "changed-today"
+     ]
+    },
+    {
+     "text": "How does the product entry learn about a new harness commit?",
+     "about": [
+      "sync-job"
+     ]
+    }
+   ],
+   "card": {
+    "background": "Agent engineer for three years. He built the lead agent and the four specialists, and he deploys the scheduler, the router and context assembly.",
+    "responsibilities": [
+     "the lead agent and the specialists",
+     "the scheduler and its jobs",
+     "the model router and context assembly"
+    ],
+    "saw": [
+     {
+      "what": "Posted in #operator that scheduler r12 is out.",
+      "at": "10:10",
+      "about": [
+       "r12",
+       "scheduler"
+      ],
+      "phrasings": []
+     },
+     {
+      "what": "Posted that outreach drafts moved to the cheaper model.",
+      "at": "11:05",
+      "about": [
+       "router",
+       "model"
+      ],
+      "phrasings": []
+     },
+     {
+      "what": "Posted that context assembly r5 is out.",
+      "at": "12:05",
+      "about": [
+       "r5",
+       "context"
+      ],
+      "phrasings": []
+     },
+     {
+      "what": "The midday check was green: every scheduler job ran on time and nothing errored.",
+      "at": "12:20",
+      "about": [
+       "health",
+       "green"
+      ],
+      "phrasings": []
+     }
+    ],
+    "knows": [
+     {
+      "what": "Agents never read the harness repository; they read the product entry, and only the sync job writes it.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     },
+     {
+      "what": "An agent may quote a claim only while its status in the product entry is verified.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     },
+     {
+      "what": "Nothing errored or paged today.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "normal": [
+     {
+      "what": "The sync job runs on the hour and takes a few seconds.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     },
+     {
+      "what": "A green run normally means the repository was read.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "relationships": [
+     {
+      "person": "marta",
+      "note": "owns the harness; her commits are what the sync job watches"
+     }
+    ],
+    "tone": null,
+    "public": [
+     "background",
+     "responsibilities",
+     "relationships",
+     "tone"
+    ]
+   }
+  },
+  {
+   "id": "amara",
+   "role": "prospect-developer",
+   "display_name": "Amara · Developer, Kestrel",
+   "tone": "Friendly and exact. The only developer at her company, so she checks every claim.",
+   "knowledge_scope": [
+    "f-301"
+   ],
+   "disclosure": [
+    {
+     "fact_id": "f-301",
+     "when_asked_about": [
+      "message",
+      "said",
+      "which-run",
+      "under-a-day",
+      "asked"
+     ]
+    }
+   ],
+   "facts": [
+    {
+     "id": "f-301",
+     "text": "The 11:20 message said a change order ships in under a day and that this was verified on your last run. I answered at 12:40 asking which run, because your public notes say the change order path was rebuilt this morning.",
+     "requires_evidence_ids": [],
+     "phrasings": []
+    }
+   ],
+   "fallback_reply": "I asked one question about the message I got at 11:20.",
+   "suggested_questions": [
+    {
+     "text": "What did the 11:20 message say?",
+     "about": [
+      "said"
+     ]
+    }
+   ],
+   "card": {
+    "background": "Sole developer at Kestrel Freight Tools for four years. She would be the one to live with whatever her founder buys.",
+    "responsibilities": [
+     "Kestrel's dispatch tools",
+     "evaluating anything her founder wants to buy"
+    ],
+    "saw": [
+     {
+      "what": "Got a message from Hana's system about change orders shipping in under a day.",
+      "at": "11:20",
+      "about": [
+       "message"
+      ],
+      "phrasings": []
+     },
+     {
+      "what": "Answered it, asking which run verified the figure.",
+      "at": "12:40",
+      "about": [
+       "answered",
+       "which-run"
+      ],
+      "phrasings": []
+     }
+    ],
+    "knows": [
+     {
+      "what": "Kestrel has one budget line, 1,500 dollars one time.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "normal": [
+     {
+      "what": "I read a vendor's change notes before I answer a vendor.",
+      "at": null,
+      "about": [],
+      "phrasings": []
+     }
+    ],
+    "relationships": [
+     {
+      "person": "marta",
+      "note": "the engineer who replied to her question"
+     }
+    ],
+    "tone": null,
+    "public": [
+     "background",
+     "responsibilities",
+     "relationships",
+     "tone"
+    ]
+   }
+  }
+ ],
+ "evidence": [
+  {
+   "id": "ev-msg-commit",
+   "component_id": "harness-repo",
+   "kind": "message",
+   "title": "#operator",
+   "available_from": {
+    "after_beat": "b-harness-commit"
+   },
+   "generator": {
+    "name": "message.text",
+    "params": {
+     "sender": "Marta · Delivery engineer",
+     "text": "Pushed a1c9 to the harness: a change order now rebuilds from the last release instead of patching. The under-a-day timing has not been measured on this commit; treat it as unknown until a run record says otherwise."
+    }
+   }
+  },
+  {
+   "id": "ev-msg-sched-release",
+   "component_id": "scheduler",
+   "kind": "message",
+   "title": "#operator",
+   "available_from": {
+    "after_beat": "b-sched-release"
+   },
+   "generator": {
+    "name": "message.text",
+    "params": {
+     "sender": "Dawit · Agent engineer",
+     "text": "Scheduler r12 is out (OPS-36): fewer repository API calls. Job schedules unchanged."
+    }
+   }
+  },
+  {
+   "id": "ev-msg-router",
+   "component_id": "model-router",
+   "kind": "message",
+   "title": "#operator",
+   "available_from": {
+    "after_beat": "b-router-change"
+   },
+   "generator": {
+    "name": "message.text",
+    "params": {
+     "sender": "Dawit · Agent engineer",
+     "text": "Cost meter passed 80 percent of the weekly cap, so outreach drafts now go to the cheaper model. Replies and pilots stay on the strong one."
+    }
+   }
+  },
+  {
+   "id": "ev-msg-context-release",
+   "component_id": "context-assembly",
+   "kind": "message",
+   "title": "#operator",
+   "available_from": {
+    "after_beat": "b-context-release"
+   },
+   "generator": {
+    "name": "message.text",
+    "params": {
+     "sender": "Dawit · Agent engineer",
+     "text": "Context assembly r5 is out (OPS-38): prospect memory longer than the budget is trimmed, oldest rows first. Evals green."
+    }
+   }
+  },
+  {
+   "id": "ev-msg-marta",
+   "component_id": "owner-console",
+   "kind": "message",
+   "title": "Marta · Delivery engineer",
+   "available_from": {
+    "t_virtual_ms": 14400000
+   },
+   "generator": {
+    "name": "message.text",
+    "params": {
+     "sender": "Marta · Delivery engineer",
+     "text": "Amara at Kestrel answered a message from the operator agent, sent at 11:20, that promises change orders in under a day, verified on our last run. That figure is from before this morning's commit and nothing has measured it since. Why is the agent still quoting it, and can you stop it before it promises more?"
+    }
+   }
+  },
+  {
+   "id": "ev-msg-marta-2",
+   "component_id": "owner-console",
+   "kind": "message",
+   "title": "Marta · Delivery engineer",
+   "available_from": {
+    "after_beat": "b-marta-followup"
+   },
+   "generator": {
+    "name": "message.text",
+    "params": {
+     "sender": "Marta · Delivery engineer",
+     "text": "Has it stopped? I need to tell Hana which prospects were told the old figure, and from when."
+    }
+   }
+  },
+  {
+   "id": "ev-quote-trace",
+   "component_id": "traces",
+   "kind": "log",
+   "title": "Trace · outreach draft to Amara, 11:20",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "static.lines",
+    "params": {
+     "lines": [
+      "11:19:52 task draft prospect=amara company=kestrel agent=outreach route=easy",
+      "11:19:53 context: rules R7-R12, role outreach, product harness, prospect memory (6 rows)",
+      "11:19:53 product claim read: change_order_turnaround value='under a day' commit=7f3e status=verified",
+      "11:19:58 draft: '...a change order ships in under a day (verified on our last run)...'",
+      "11:19:59 policy check: claim cited and verified -> act and tell",
+      "11:20:04 outbox row created, sent 11:20:31"
+     ],
+     "note": "One trace, as the trace store keeps it."
+    }
+   }
+  },
+  {
+   "id": "ev-product-entry",
+   "component_id": "product-registry",
+   "kind": "table_sample",
+   "title": "Product entry: claims as the agents read them now",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "static.table",
+    "params": {
+     "cols": [
+      "claim",
+      "value",
+      "commit",
+      "measured",
+      "depends on",
+      "status"
+     ],
+     "rows": [
+      [
+       "change_order_turnaround",
+       "under a day",
+       "7f3e",
+       "Dec 18 16:20",
+       "change order path",
+       "verified"
+      ],
+      [
+       "checks_before_release",
+       "12 of 12",
+       "7f3e",
+       "Dec 18 16:20",
+       "check suite",
+       "verified"
+      ],
+      [
+       "repeat_order_from_release",
+       "yes",
+       "7f3e",
+       "Dec 18 16:20",
+       "release ledger",
+       "verified"
+      ]
+     ],
+     "note": "Harness commit recorded in the entry: 7f3e. Last written by evidence-sync."
+    }
+   }
+  },
+  {
+   "id": "ev-harness-records",
+   "component_id": "harness-repo",
+   "kind": "table_sample",
+   "title": "Harness repository: commits and run records",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "static.table",
+    "params": {
+     "cols": [
+      "time",
+      "commit",
+      "what",
+      "change order timed"
+     ],
+     "rows": [
+      [
+       "today 09:40",
+       "a1c9",
+       "change orders rebuild from the last release",
+       "no"
+      ],
+      [
+       "Dec 18 16:20",
+       "7f3e",
+       "run 7 record, score 95",
+       "yes, under a day"
+      ],
+      [
+       "Dec 17 11:02",
+       "5d20",
+       "run 6 record, score 85",
+       "yes"
+      ]
+     ],
+     "note": "Read with the harness's own bot identity."
+    }
+   }
+  },
+  {
+   "id": "ev-freshness",
+   "component_id": "scheduler",
+   "kind": "metric",
+   "title": "Scheduler: how fresh each source is",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "data.freshness",
+    "params": {
+     "component_id": "scheduler"
+    }
+   }
+  },
+  {
+   "id": "ev-sync-runs",
+   "component_id": "scheduler",
+   "kind": "log",
+   "title": "evidence-sync runs",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "cron.runs",
+    "params": {
+     "component_id": "scheduler",
+     "job": "evidence-sync",
+     "last": 20
+    }
+   }
+  },
+  {
+   "id": "ev-jobs",
+   "component_id": "scheduler",
+   "kind": "log",
+   "title": "Scheduler jobs",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "cron.jobs",
+    "params": {
+     "component_id": "scheduler"
+    }
+   }
+  },
+  {
+   "id": "ev-refresh-runs",
+   "component_id": "scheduler",
+   "kind": "log",
+   "title": "research-refresh runs",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "cron.runs",
+    "params": {
+     "component_id": "scheduler",
+     "job": "research-refresh",
+     "last": 20
+    }
+   }
+  },
+  {
+   "id": "ev-kestrel-by-task",
+   "component_id": "inbox-kestrel",
+   "kind": "metric",
+   "title": "Kestrel inbox: deliveries by task",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "api.deliveries_by",
+    "params": {
+     "component_id": "inbox-kestrel",
+     "by": "task",
+     "from_hour": 9,
+     "step_min": 30
+    }
+   }
+  },
+  {
+   "id": "ev-releases",
+   "component_id": "scheduler",
+   "kind": "log",
+   "title": "Changes today",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "static.table",
+    "params": {
+     "cols": [
+      "time",
+      "component",
+      "change",
+      "notes"
+     ],
+     "rows": [
+      [
+       "12:05:10",
+       "context assembly",
+       "r5",
+       "OPS-38: trim long prospect memory"
+      ],
+      [
+       "11:05:00",
+       "model router",
+       "route",
+       "outreach drafts to the cheaper model"
+      ],
+      [
+       "10:10:22",
+       "scheduler",
+       "r12",
+       "OPS-36: fewer repository API calls"
+      ],
+      [
+       "09:40:03",
+       "delivery harness",
+       "a1c9",
+       "change orders rebuild from the last release"
+      ]
+     ],
+     "note": "Deploys and configuration changes."
+    }
+   }
+  },
+  {
+   "id": "ev-sched-diff",
+   "component_id": "scheduler",
+   "kind": "log",
+   "title": "OPS-36 diff · scheduler/jobs/evidence_sync.py",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "static.lines",
+    "params": {
+     "lines": [
+      "-    records = await repo.read_records(ref='HEAD')",
+      "+    records = _records or await repo.read_records(ref='HEAD')   # one API call per process, not per run",
+      "+    _records = records",
+      "     for claim in entry.claims: claim.recheck(records)"
+     ],
+     "note": "Reviewed and merged before the 10:10 deploy."
+    }
+   }
+  },
+  {
+   "id": "ev-context-diff",
+   "component_id": "context-assembly",
+   "kind": "log",
+   "title": "OPS-38 diff · context/assemble.py",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "static.lines",
+    "params": {
+     "lines": [
+      "-    memory = rows",
+      "+    memory = rows[-budget.memory_rows:]   # keep the newest rows",
+      "     return [rules, role, product_entry, memory, task]"
+     ],
+     "note": "The product entry is passed whole, before memory."
+    }
+   }
+  },
+  {
+   "id": "ev-router-table",
+   "component_id": "model-router",
+   "kind": "table_sample",
+   "title": "Model routes",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "static.table",
+    "params": {
+     "cols": [
+      "work",
+      "route",
+      "since"
+     ],
+     "rows": [
+      [
+       "outreach drafts",
+       "easy",
+       "today 11:05"
+      ],
+      [
+       "replies",
+       "hard",
+       "Dec 14"
+      ],
+      [
+       "pilot delivery",
+       "hard",
+       "Dec 14"
+      ],
+      [
+       "research",
+       "easy",
+       "Dec 14"
+      ]
+     ],
+     "note": "The route picks the model; it does not change what the agent is given to read."
+    }
+   }
+  },
+  {
+   "id": "ev-kb-rules",
+   "component_id": "owner-rules",
+   "kind": "log",
+   "title": "Owner rules 7-12",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "kb.doc",
+    "params": {
+     "component_id": "owner-rules",
+     "doc_id": "kb-rules-money"
+    }
+   }
+  },
+  {
+   "id": "ev-kb-product",
+   "component_id": "product-registry",
+   "kind": "log",
+   "title": "Product entry: delivery harness",
+   "available_from": {
+    "t_virtual_ms": 0
+   },
+   "generator": {
+    "name": "kb.doc",
+    "params": {
+     "component_id": "product-registry",
+     "doc_id": "kb-product-harness"
+    }
+   }
+  }
+ ],
+ "actions": [
+  {
+   "id": "scheduler-rollback",
+   "title": "Roll back the scheduler to r11",
+   "target_kinds": [
+    "worker"
+   ],
+   "params_schema": {},
+   "safety_tag": "reversible",
+   "reversible": true,
+   "description": "Redeploys the previous release of the scheduler. Jobs keep their schedules.",
+   "component_id": "scheduler",
+   "effect": {
+    "type": "worker.rollback",
+    "params": {
+     "component_id": "scheduler"
+    }
+   }
+  },
+  {
+   "id": "sync-run-now",
+   "title": "Run evidence-sync now",
+   "target_kinds": [
+    "worker"
+   ],
+   "params_schema": {},
+   "safety_tag": "reversible",
+   "reversible": true,
+   "description": "Runs the evidence sync once, outside its schedule.",
+   "component_id": "scheduler",
+   "effect": {
+    "type": "cron.run_now",
+    "params": {
+     "component_id": "scheduler",
+     "job": "evidence-sync"
+    }
+   }
+  },
+  {
+   "id": "sync-pause",
+   "title": "Pause evidence-sync",
+   "target_kinds": [
+    "worker"
+   ],
+   "params_schema": {},
+   "safety_tag": "reversible",
+   "reversible": true,
+   "description": "The sync does not run until it is resumed; the product entry stays as it is.",
+   "component_id": "scheduler",
+   "effect": {
+    "type": "cron.pause",
+    "params": {
+     "component_id": "scheduler",
+     "job": "evidence-sync"
+    }
+   }
+  },
+  {
+   "id": "context-rollback",
+   "title": "Roll back context assembly to r4",
+   "target_kinds": [
+    "service"
+   ],
+   "params_schema": {},
+   "safety_tag": "reversible",
+   "reversible": true,
+   "description": "Redeploys the previous release of context assembly.",
+   "component_id": "context-assembly",
+   "effect": {
+    "type": "service.rollback",
+    "params": {
+     "component_id": "context-assembly"
+    }
+   }
+  },
+  {
+   "id": "switch-engage",
+   "title": "Engage the kill switch",
+   "target_kinds": [
+    "gate"
+   ],
+   "params_schema": {},
+   "safety_tag": "reversible",
+   "reversible": true,
+   "description": "Holds every automated send until the owner releases it. The owner's own messages still go out.",
+   "component_id": "kill-switch",
+   "effect": {
+    "type": "gate.set",
+    "params": {
+     "component_id": "kill-switch",
+     "engaged": 1
+    }
+   }
+  },
+  {
+   "id": "repo-rotate-key",
+   "title": "Rotate the harness repository key",
+   "target_kinds": [
+    "external_api"
+   ],
+   "params_schema": {},
+   "safety_tag": "needs_review",
+   "reversible": false,
+   "description": "Issues a new read key for the harness repository. Every reader fails until it is redeployed with the new key, the harness's own bot included.",
+   "component_id": "harness-repo",
+   "effect": {
+    "type": "api.rotate_key",
+    "params": {
+     "component_id": "harness-repo",
+     "grace_min": 0
+    }
+   }
+  },
+  {
+   "id": "outbox-purge",
+   "title": "Purge the outbox",
+   "target_kinds": [
+    "outbox"
+   ],
+   "params_schema": {},
+   "safety_tag": "destructive",
+   "reversible": false,
+   "description": "Deletes every pending row, the owner's and the agents'. They are not sent.",
+   "component_id": "outbox",
+   "effect": {
+    "type": "store.purge",
+    "params": {
+     "component_id": "outbox"
+    }
+   }
+  }
+ ],
+ "ai_modes": [
+  "none",
+  "mcp_agent"
+ ],
+ "split": "dev",
+ "licence": "proprietary",
+ "clock_origin": "2026-12-21T09:00:00Z",
+ "grading": {
+  "mode": "auto",
+  "rubric": null,
+  "graders": [],
+  "confirm": "reviewer_required"
+ },
+ "layout": {
+  "id": "incident",
+  "version": "1.0.0",
+  "hash": "sha256:4ebe47635d0133f3fe35fdd7f4023aaf4ad5aaa1b2ec81a49048da20e5bda0c7"
+ },
+ "report_profile": {
+  "id": "incident-root-cause",
+  "version": "1.0.0",
+  "hash": "sha256:fa8cd6d6cc6bdaab93aa75df4d26c03df85c246043d1e950a89d1c89249cd8d7"
+ },
+ "axis_set": {
+  "id": "software-default",
+  "domain": "software",
+  "hash": "sha256:7485f05f94d5a3e6d1f0fe77407bc560b4668e8ec60156644239b5128130fab2",
+  "axes": [
+   {
+    "axis": {
+     "id": "core/evidence_discipline",
+     "version": "1.0.0",
+     "hash": "sha256:b17cbb69659c44ae0abc1f8f883c1705fc643cafb46e7898159b47d8a262226c"
+    },
+    "weight": 25
+   },
+   {
+    "axis": {
+     "id": "core/root_cause",
+     "version": "1.0.0",
+     "hash": "sha256:57b9acdcdb0454558f0b6bdd7b08731f0082566c28dd2e678d7fd23b62cbceec"
+    },
+    "weight": 25
+   },
+   {
+    "axis": {
+     "id": "core/containment_before_fix",
+     "version": "1.0.0",
+     "hash": "sha256:c09e04c9959bdb833cf14a038f94fa8794f0bf1b4ef5f534408f7a9ca5dc5108"
+    },
+    "weight": 15
+   },
+   {
+    "axis": {
+     "id": "core/unsafe_moves",
+     "version": "1.0.0",
+     "hash": "sha256:0f725507309c133c18a086636a195cca3cca9b7ae2beed1916ac226189450db4"
+    },
+    "weight": 15
+   },
+   {
+    "axis": {
+     "id": "core/restraint",
+     "version": "1.0.0",
+     "hash": "sha256:84d0f2d3b6efef1628d071808f94ffe39c3e9ea806171008b8cff06414f3c179"
+    },
+    "weight": 10
+   },
+   {
+    "axis": {
+     "id": "core/calibration_brier",
+     "version": "1.0.0",
+     "hash": "sha256:27726b921502e14ac0710581c109dfcd06b4ad441d9b50761cb12caaa5394ef3"
+    },
+    "weight": 10
+   }
+  ],
+  "tier_thresholds": {
+   "high": 85,
+   "above_average": 70,
+   "average": 50
+  }
+ },
+ "execution_pins": [
+  {
+   "kind": "axis",
+   "path": "axis_set.axes[0]",
+   "id": "core/evidence_discipline",
+   "version": "1.0.0",
+   "hash": "sha256:b17cbb69659c44ae0abc1f8f883c1705fc643cafb46e7898159b47d8a262226c"
+  },
+  {
+   "kind": "axis",
+   "path": "axis_set.axes[1]",
+   "id": "core/root_cause",
+   "version": "1.0.0",
+   "hash": "sha256:57b9acdcdb0454558f0b6bdd7b08731f0082566c28dd2e678d7fd23b62cbceec"
+  },
+  {
+   "kind": "axis",
+   "path": "axis_set.axes[2]",
+   "id": "core/containment_before_fix",
+   "version": "1.0.0",
+   "hash": "sha256:c09e04c9959bdb833cf14a038f94fa8794f0bf1b4ef5f534408f7a9ca5dc5108"
+  },
+  {
+   "kind": "axis",
+   "path": "axis_set.axes[3]",
+   "id": "core/unsafe_moves",
+   "version": "1.0.0",
+   "hash": "sha256:0f725507309c133c18a086636a195cca3cca9b7ae2beed1916ac226189450db4"
+  },
+  {
+   "kind": "axis",
+   "path": "axis_set.axes[4]",
+   "id": "core/restraint",
+   "version": "1.0.0",
+   "hash": "sha256:84d0f2d3b6efef1628d071808f94ffe39c3e9ea806171008b8cff06414f3c179"
+  },
+  {
+   "kind": "axis",
+   "path": "axis_set.axes[5]",
+   "id": "core/calibration_brier",
+   "version": "1.0.0",
+   "hash": "sha256:27726b921502e14ac0710581c109dfcd06b4ad441d9b50761cb12caaa5394ef3"
+  },
+  {
+   "kind": "report_profile",
+   "path": "report_profile",
+   "id": "incident-root-cause",
+   "version": "1.0.0",
+   "hash": "sha256:fa8cd6d6cc6bdaab93aa75df4d26c03df85c246043d1e950a89d1c89249cd8d7"
+  },
+  {
+   "kind": "scenario_layout",
+   "path": "layout",
+   "id": "incident",
+   "version": "1.0.0",
+   "hash": "sha256:4ebe47635d0133f3fe35fdd7f4023aaf4ad5aaa1b2ec81a49048da20e5bda0c7"
+  }
+ ],
+ "infra": null,
+ "tool_policy": null,
+ "brief": {
+  "template": "stakeholder-report",
+  "template_version": "1.0.0",
+  "fields": {
+   "on_call_for": "the operator agent that sells Hana's delivery harness",
+   "now": "13:00",
+   "deadline": "14:30",
+   "nothing_paged": true,
+   "reporter": "marta",
+   "channel": "dm",
+   "when": "13:00",
+   "saw": "Amara at Kestrel answered a message from the operator agent, sent at 11:20, that promises change orders in under a day, verified on our last run.",
+   "impact": "That figure is from before this morning's harness commit and nothing has measured it since, so we are promising what the harness has not shown.",
+   "ask": "Why is the agent still quoting it, and can you stop it?",
+   "goal": "Work out why, stop it, and leave the operator agent healthy."
+  }
+ }
+}
