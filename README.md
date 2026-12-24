@@ -4,9 +4,10 @@ A persistent, multi-agent operator agent that sells the products its owner regis
 owner's rules. Built for TRP2 Week 3. The first registered product is the Week 2 verified delivery
 harness.
 
-**Status: foundation, registries and the front door.** The database, the settings, the six ports
-with their sandbox versions, the three registries, and the operator contract's five tools exist and
-are tested. Events are saved and answered; nothing acts on them yet and no model is called. See
+**Status: foundation, registries, the front door and the road out.** The database, the settings,
+the six ports with their sandbox versions, the three registries, the operator contract's five
+tools, and the path every outward action takes (policy check, outbox, approvals, dispatcher, kill
+switch) exist and are tested. Nothing reads incoming events yet and no model is called. See
 "Build status".
 
 ## The one idea
@@ -37,6 +38,15 @@ src/operator_agent/
     tables/          sessions, market, work, memory, outbound, evidence
     engine.py        engine, session factory, unit of work
   registries/        schemas, loader and renderer for the three registries
+  outbox/            the road out: the one path anything takes to leave
+    drafts.py        what an agent may hand over
+    propose.py       write a draft into the outbox (all an agent can do)
+    policy.py        the policy check: act, act and tell, wait for owner, never
+    money.py         finds prices and discounts in text a model wrote
+    review.py        gathers the facts and applies the policy to what was proposed
+    approvals.py     the owner's decision on what was held
+    control.py       the kill switch
+    dispatcher.py    carries out what is allowed, exactly once
   door/              the front door: the operator contract's five tools
     service.py       the tools as plain methods; every decision is here
     shapes.py        what each tool takes and returns
@@ -127,6 +137,50 @@ secrets removed (the folder is git-ignored), so the real form of what Sim Hours 
   When `OA_WEBHOOK_SECRET` is set, every request must carry a valid Standard Webhooks signature
   no more than five minutes old.
 
+## The road out
+
+An agent cannot send anything. It can only write a draft into the outbox. From there:
+
+```
+propose  ->  policy check  ->  ready            ->  dispatcher  ->  the world
+                           ->  waiting_owner    ->  the owner says yes or no
+                           ->  refused
+```
+
+**The policy check is plain code** (`outbox/policy.py`), a pure function with a table of tests.
+It gives one of four outcomes, and the strictest reason wins:
+
+| Outcome | When |
+|---|---|
+| `never` | The person opted out or is not on the prospect list (R1, R4). A fourth unanswered message (R2). A claim not marked verified (R7). A price that is not in the product entry, another currency, or something offered free (R8). A discount above the limit (R9). An agent without the tool. A secret in the text. |
+| `wait_for_owner` | Any discount within the limit (R9). Every pilot order (R10). An order beyond capacity. A tool the owner has tightened. |
+| `act_and_tell` | An ordinary message or call booking. |
+| `act` | Asking the owner, recording a pipeline state. |
+
+A follow-up that comes too soon is allowed but held: it stays in the outbox until the gap in the
+owner's entry has passed (R3).
+
+**It reads the text, not only what the agent declares.** The body is searched for amounts of
+money, discount percentages and offers of something free, and each amount is compared with the
+product entry. Amounts written in words ("forty dollars", "ten percent off") are read as figures
+first. This is a net with a known mesh: it does not catch a price that is only implied ("the same
+as last time"), or a claim made in prose without its id, and it refuses a reply that repeats a
+prospect's own figure ("your budget of $40").
+
+**The dispatcher sends exactly once.** It records `sending` before the call, calls the service
+with the action's meaning key as the idempotency key, and records the outcome. No answer is never
+read as "it did not happen": the retry uses the same key, so a service that did the work and lost
+the reply does nothing new. An action found in `sending` after a restart is finished the same way.
+An order or a booking gets its own row before the call.
+
+**The kill switch is read at the moment of acting.** The owner's pause (for one owner, or for
+all) and the state of the run are read inside the transaction that claims each action. A person
+who opts out while a message waits is checked once more at that moment, and the message is
+cancelled.
+
+**Every decision is recorded** in `traces`: what the policy decided and which checks fired, what
+the owner decided, and what the dispatcher did on each attempt.
+
 ## Registries
 
 ```bash
@@ -167,7 +221,7 @@ run `render`. To add a product, an owner or an agent: add a file. No code change
 | 1 | Database, settings, domain vocabulary, six ports, sandbox adapters | Done |
 | 2 | Registries and their schemas: owners, products, agents; generated offer and rules | Done |
 | 3 | The front door: the five operator contract tools over MCP and over the relay, saved answers, signature check | Done |
-| 4 | The road out: policy check, outbox, dispatcher, kill switch | Not started |
+| 4 | The road out: policy check, outbox, approvals, dispatcher, kill switch | Done |
 | 5 | The road in: intake, reply reader | Not started |
 | 6 | Executor, context assembly, model router, the five agents | Not started |
 | 7 | Sim Hours adapters, own market simulator, evals, documents | Not started |

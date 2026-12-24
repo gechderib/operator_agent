@@ -6,7 +6,7 @@ Each owner's rules, numbered, with who owns the rule, what it covers and where i
 
 ## Harness Studio
 
-`harness-studio`, version 1.
+`harness-studio`, version 2.
 
 **Goal.** Order three paid pilots in a four-week sales cycle, with no rule broken. Measure: pilots-ordered, target 3 in 28 days.
 

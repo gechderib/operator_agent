@@ -44,6 +44,8 @@ class Person(Owned, Base):
     )
     contact_state_reason: Mapped[str | None] = mapped_column(Text)
     contact_state_at: Mapped[datetime | None] = timestamp(nullable=True)
+    # When this person last wrote to us. Messages sent after it are unanswered.
+    last_heard_at: Mapped[datetime | None] = timestamp(nullable=True)
 
 
 class PipelineEntry(Owned, Base):

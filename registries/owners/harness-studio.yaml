@@ -1,7 +1,7 @@
 # The owner the agents work for. Edit a value here, raise `version`, add a line
 # to `lineage`, then run:  uv run python -m operator_agent.registries render
 id: harness-studio
-version: 1
+version: 2
 name: Harness Studio
 contact: The owner console and the approvals queue.
 voice: >-
@@ -18,6 +18,11 @@ goal:
 approves:
   kinds: [price, discount, message-template, pilot-order, unanswerable-question]
   max_discount_pct: 10
+
+# The numbers behind rules R2 and R3. The policy check reads them from here.
+outreach_limits:
+  max_unanswered: 3
+  min_gap_days: 2
 
 rules:
   - id: R1
@@ -104,3 +109,4 @@ rules:
 
 lineage:
   - {version: 1, changed_on: 2026-12-24, by: owner, why: First entry.}
+  - {version: 2, changed_on: 2026-12-24, by: owner, why: The outreach limits of R2 and R3 as numbers the policy check reads.}

@@ -61,6 +61,8 @@ class OutboxAction(Owned, Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     external_ref: Mapped[str | None] = mapped_column(String(REF_LENGTH))
     proposed_at: Mapped[datetime] = timestamp()
+    # Allowed, but not before this virtual time (the gap between follow-ups).
+    not_before: Mapped[datetime | None] = timestamp(nullable=True)
     done_at: Mapped[datetime | None] = timestamp(nullable=True)
 
 

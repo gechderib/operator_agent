@@ -27,6 +27,14 @@ class Approves(Entry):
     max_discount_pct: int = Field(ge=0, le=100)
 
 
+class OutreachLimits(Entry):
+    """How often a person who has not replied may be written to. The policy
+    check reads these numbers; no agent and no instruction can change them."""
+
+    max_unanswered: int = Field(ge=1, le=10)  # messages in a row without a reply
+    min_gap_days: int = Field(ge=0, le=60)  # days between two of them
+
+
 class Scope(Entry):
     kind: RuleScope
     ref: EntryId | None = None  # the product or agent id; empty for the whole business
@@ -55,6 +63,7 @@ class Owner(Versioned):
     voice: LongText  # how messages in the owner's name should sound
     goal: Goal
     approves: Approves
+    outreach_limits: OutreachLimits
     stand_in: ShortText | None = None  # who decides when the owner is away
     # An owner may make a tool stricter for their own business, never looser.
     tier_overrides: dict[ToolName, PolicyTier] = Field(default_factory=dict)

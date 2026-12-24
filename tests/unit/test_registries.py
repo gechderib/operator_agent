@@ -267,6 +267,7 @@ def second_owner() -> dict[str, Any]:
             "window_days": 14,
         },
         "approves": {"kinds": ["price"], "max_discount_pct": 0},
+        "outreach_limits": {"max_unanswered": 2, "min_gap_days": 3},
         "rules": [
             {
                 "id": "R1",
