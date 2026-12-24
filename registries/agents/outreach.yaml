@@ -1,7 +1,7 @@
 # The outreach agent: writes to people who have not replied yet.
 # Its one tool writes a draft. It cannot send.
 id: outreach
-version: 2
+version: 3
 base: prospect-facing
 
 role: Writes the first message and the follow-ups to a person who has not replied.
@@ -36,6 +36,9 @@ instructions: |
 
   Your draft is checked against the owner's rules before it can go anywhere.
 
+model:
+  route: easy
+
 tools:
   - {name: read_file, tier: act}
   - {name: propose_mail, tier: act_and_tell}
@@ -58,3 +61,4 @@ triggers:
 lineage:
   - {version: 1, changed_on: 2026-12-24, by: owner, why: First entry.}
   - {version: 2, changed_on: 2026-12-24, by: owner, why: "Working files: the agents' own notes that outlive one run."}
+  - {version: 3, changed_on: 2026-12-24, by: owner, why: "Real run 2 cost $2.32 for five days and eight teams. This work is checked by code after it is written, so it moves to the cheaper model."}

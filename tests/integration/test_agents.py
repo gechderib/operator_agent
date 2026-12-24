@@ -435,6 +435,32 @@ async def test_the_lead_plans_at_three_levels_and_hands_steps_to_specialists(
     assert await outbox(session) == []
 
 
+async def test_the_lead_hands_out_several_steps_in_one_turn_and_one_bad_step_spoils_nothing(
+    session: AsyncSession, sessions: Sessions, market: dict[str, Any]
+) -> None:
+    await queue(session, market, "heartbeat", "lead", team=None, person=None)
+    runner, model = build(
+        sessions,
+        use(
+            "create_tasks",
+            tasks=[
+                {"kind": "research", "prospect_ref": "acme", "note": "Find who decides."},
+                {"kind": "reply", "prospect_ref": "beta"},  # only an arriving mail starts this
+                {"kind": "research", "prospect_ref": "beta"},
+            ],
+        ),
+        done("Handed out."),
+    )
+    await runner.run_once(OWNER, limit=1)
+
+    handed = list(await session.scalars(select(Task).where(Task.kind != "heartbeat")))
+    assert sorted((t.kind, t.agent, t.prospect_id) for t in handed) == sorted(
+        [("research", "research", market["acme"].id), ("research", "research", market["beta"].id)]
+    )
+    told = " ".join(m.content for call in model.calls for m in call.messages if m.role == "user")
+    assert "started only when something arrives" in told
+
+
 async def test_research_writes_findings_and_a_file_that_outreach_can_read(
     session: AsyncSession, sessions: Sessions, market: dict[str, Any]
 ) -> None:

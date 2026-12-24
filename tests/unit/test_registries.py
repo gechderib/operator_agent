@@ -123,7 +123,8 @@ def test_an_agent_inherits_from_its_base_and_changes_only_what_differs() -> None
     assert "prospect-facing" not in agents  # a base is never run
 
     outreach, conversation = agents["outreach"], agents["conversation"]
-    assert outreach.model.route is ModelRoute.MEDIUM  # from the base
+    assert outreach.model.route is ModelRoute.EASY  # its own
+    assert outreach.model.max_turns == 4  # from the base
     assert conversation.model.route is ModelRoute.HARD  # its own
     assert conversation.model.max_context_tokens == outreach.model.max_context_tokens == 6000
     assert any("raw text" in line for line in outreach.context.kept_out)

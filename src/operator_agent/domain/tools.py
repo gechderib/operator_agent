@@ -27,6 +27,7 @@ TIER_FLOOR: dict[ToolName, PolicyTier] = {
     ToolName.WRITE_PLAN: PolicyTier.ACT,
     ToolName.WRITE_FORECAST: PolicyTier.ACT,
     ToolName.CREATE_TASK: PolicyTier.ACT,
+    ToolName.CREATE_TASKS: PolicyTier.ACT,
     ToolName.READ_FILE: PolicyTier.ACT,
     ToolName.WRITE_FILE: PolicyTier.ACT,
     ToolName.LIST_FILES: PolicyTier.ACT,

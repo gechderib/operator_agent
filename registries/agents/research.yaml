@@ -1,7 +1,7 @@
 # The research agent: reads about one team and writes down what it found.
 # It reads untrusted pages and has no way to send anything.
 id: research
-version: 2
+version: 3
 
 role: Builds a profile of one team and its people, and judges whether the product fits them.
 goal: Give the other agents true, sourced facts about each team.
@@ -32,7 +32,7 @@ instructions: |
   - You do not contact anyone and you do not draft messages.
 
 model:
-  route: medium
+  route: easy
   max_context_tokens: 6000
   max_tokens_per_step: 1000
   max_turns: 5
@@ -69,3 +69,4 @@ triggers:
 lineage:
   - {version: 1, changed_on: 2026-12-24, by: owner, why: First entry.}
   - {version: 2, changed_on: 2026-12-24, by: owner, why: "Working files: the agents' own notes that outlive one run."}
+  - {version: 3, changed_on: 2026-12-24, by: owner, why: "Real run 2 cost $2.32 for five days and eight teams. This work is checked by code after it is written, so it moves to the cheaper model."}

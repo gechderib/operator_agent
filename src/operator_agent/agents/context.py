@@ -250,11 +250,43 @@ async def _pipeline_summary(env: Env) -> str:
         )
     ).all():
         in_hand[prospect_id] = kind
+    # What has gone out to each team and when they last wrote, so the planner
+    # can keep the owner's spacing rules without asking anyone.
+    sent: dict[Any, tuple[int, Any]] = {
+        prospect_id: (count, last)
+        for prospect_id, count, last in (
+            await env.db.execute(
+                select(OutboxAction.prospect_id, func.count(), func.max(OutboxAction.done_at))
+                .where(
+                    OutboxAction.owner_id == env.owner_id,
+                    OutboxAction.action_type == ActionType.SEND_MAIL,
+                    OutboxAction.status == OutboxStatus.SENT,
+                )
+                .group_by(OutboxAction.prospect_id)
+            )
+        ).all()
+    }
+    heard: dict[Any, Any] = dict(
+        (
+            await env.db.execute(
+                select(Person.prospect_id, func.max(Person.last_heard_at))
+                .where(Person.owner_id == env.owner_id)
+                .group_by(Person.prospect_id)
+            )
+        ).all()
+    )
     waiting, busy = [], []
     for prospect, entry in rows:
+        count, last = sent.get(prospect.id, (0, None))
+        contact = f" Messages sent: {count}" + (f", last {_day(last)}." if last else ".")
+        if heard.get(prospect.id):
+            contact += f" Last heard from them {_day(heard[prospect.id])}."
         line = (
-            f"- {prospect.external_ref} ({prospect.name}): {entry.state.value} since "
-            f"{_day(entry.state_changed_at)}. {entry.reason}"[:260]
+            (
+                f"- {prospect.external_ref} ({prospect.name}): {entry.state.value} since "
+                f"{_day(entry.state_changed_at)}. {entry.reason}"[:260]
+            )
+            + contact
         )
         if prospect.id in in_hand:
             busy.append(f"{line} [task {in_hand[prospect.id]} is open]")

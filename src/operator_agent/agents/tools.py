@@ -719,6 +719,24 @@ async def ask_owner(env: Env, args: AskOwner) -> dict[str, Any]:
     return await _ask(env, "unanswerable-question", args.question, {})
 
 
+class CreateTasks(Args):
+    tasks: list[CreateTask] = Field(min_length=1, max_length=15)
+
+
+async def create_tasks(env: Env, args: CreateTasks) -> dict[str, Any]:
+    """The planner's decisions for several teams in one turn. One that cannot
+    be handed out is reported and leaves the others standing."""
+    results = []
+    for item in args.tasks:
+        try:
+            async with env.db.begin_nested():
+                outcome = await create_task(env, item)
+        except ToolError as error:
+            outcome = {"error": str(error)}
+        results.append({"prospect_ref": item.prospect_ref, "kind": item.kind, **outcome})
+    return {"tasks": results}
+
+
 # --- the agents' working files --------------------------------------------------------
 
 
@@ -845,6 +863,12 @@ def build_tools(review: Review | None = None) -> dict[ToolName, Tool]:
             create_task,
         ),
         Tool(
+            ToolName.CREATE_TASKS,
+            "Hand out several next steps at once, one per prospect. Each is judged on its own.",
+            CreateTasks,
+            create_tasks,
+        ),
+        Tool(
             ToolName.PROPOSE_MAIL,
             "Draft one message to the person. It is checked before it can go.",
             ProposeMail,
@@ -852,7 +876,8 @@ def build_tools(review: Review | None = None) -> dict[ToolName, Tool]:
         ),
         Tool(
             ToolName.PROPOSE_CALL,
-            "Propose a call between the owner and the person.",
+            "Propose a call between the owner and the person. The note is printed on the "
+            "invitation the person sees: no price, no discount, nothing meant only for the owner.",
             ProposeCall,
             propose_call,
         ),

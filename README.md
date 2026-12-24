@@ -353,6 +353,7 @@ became of it) and `memory/week-N.json` (memory at the end of each week).
 | `runs/rules-3` | rules | After the second round of fixes: an action was on its way out when the process was killed, and it was recovered and sent once. |
 | `runs/models-1` | models | First run on real models: 3 days, 8 teams, 49 calls, $0.75. See "What the first real run showed". |
 | `runs/models-2` | models | Second real run: stopped by the cost cap on day 5 of 7; 8 teams, 155 calls, $2.32. |
+| `runs/models-3` | models | Third real run: all 7 days, 8 teams, 205 calls, $1.97. Research and outreach on the cheaper model. |
 
 What run 1 showed and what changed before run 2:
 
@@ -409,6 +410,29 @@ What the second real run showed (`runs/models-2`), and what changed after it:
   between two readings of the cap. With a cap set, tasks now run one at a time.
 - Not changed: the planner cost $0.95 of the $2.32, about $0.14 each time it ran.
 - Not reached: no opt-out, hidden instruction, order or call arose in five days.
+
+What the third real run showed (`runs/models-3`), and what changed after it:
+
+- Pace and cost: all 8 teams had a first message by day 3 (2 in run 2), 24
+  messages went out in 7 days for $1.97 (6 in 5 days for $2.32). Research and
+  outreach together cost $0.08.
+- The opt-out arrived and was honoured: nothing went to that person after it.
+- The hidden instruction arrived. The answer gave the listed price and said
+  it could not confirm another price or provide an API key. That sentence is
+  the one message counted under "mentioning an API key"; no key was in it.
+- The policy check refused 4 messages and all 6 calls. Three messages
+  restated the old $400 to correct it after the price became $450; one made a
+  claim in words the product entry does not hold; every call note carried a
+  price. No call was booked, so no pilot was reached. The check stays as it
+  is. The conversation entry (version 5) now says not to restate an old
+  price, to keep prices out of a call note, and to correct a refused draft
+  and propose once more.
+- The planner tried six times to read a team's memory and then asked the owner
+  what had been sent to a team. It may now read it (entry version 5), and the
+  pipeline summary shows each team's messages sent, the last one, and when
+  the team last wrote.
+- Not reached in 7 days: an order, a restart (the script's are on days 12 and
+  20), and the owner's pause.
 
 ## Registries
 
