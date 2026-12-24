@@ -21,3 +21,6 @@ simhours/scn[0-9]_*.py
 simhours/*.bak
 simhours/*.zip
 simhours/*.b64
+
+# Real items collected from Sim Hours during a run (secrets removed, still not for the repository).
+records/

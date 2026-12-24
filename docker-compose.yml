@@ -29,6 +29,25 @@ services:
       postgres:
         condition: service_healthy
 
+  # The front door (the five contract tools over MCP) at http://localhost:8090/mcp
+  #   docker compose --profile app up -d --build door
+  door:
+    build: .
+    profiles: ["app"]
+    command: ["sh", "-c", "alembic upgrade head && python -m operator_agent.door"]
+    env_file: .env
+    environment:
+      OA_DATABASE_URL: postgresql+psycopg://${OA_DB_USER:-operator}:${OA_DB_PASSWORD:-operator}@postgres:5432/${OA_DB_NAME:-operator_agent}
+      # Inside the container it listens on every interface; the port below is
+      # published to this machine only.
+      OA_HTTP_HOST: 0.0.0.0
+      OA_HTTP_PORT: "8090"
+    ports:
+      - "127.0.0.1:${OA_HTTP_PORT:-8090}:8090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # Applies database migrations, then exits:  docker compose run --rm migrate
   migrate:
     build: .

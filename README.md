@@ -4,9 +4,10 @@ A persistent, multi-agent operator agent that sells the products its owner regis
 owner's rules. Built for TRP2 Week 3. The first registered product is the Week 2 verified delivery
 harness.
 
-**Status: foundation and registries.** The database, the settings, the six ports with their
-sandbox versions, and the three registries exist and are tested. No model call and no front door
-yet. See "Build status".
+**Status: foundation, registries and the front door.** The database, the settings, the six ports
+with their sandbox versions, the three registries, and the operator contract's five tools exist and
+are tested. Events are saved and answered; nothing acts on them yet and no model is called. See
+"Build status".
 
 ## The one idea
 
@@ -15,8 +16,8 @@ outbox. Plain code checks the owner's rules and decides whether that row leaves 
 
 ## Stack
 
-Python 3.12, PostgreSQL 16, SQLAlchemy 2 (async, psycopg 3), Alembic, Pydantic 2, YAML registries.
-Coming with the parts that use them: LangGraph, FastAPI, MCP, a model router.
+Python 3.12, PostgreSQL 16, SQLAlchemy 2 (async, psycopg 3), Alembic, Pydantic 2, YAML registries,
+FastAPI, MCP (streamable HTTP). Coming with the parts that use them: LangGraph, a model router.
 
 Test mode only. No real prospect is contacted and no real money moves.
 
@@ -36,6 +37,14 @@ src/operator_agent/
     tables/          sessions, market, work, memory, outbound, evidence
     engine.py        engine, session factory, unit of work
   registries/        schemas, loader and renderer for the three registries
+  door/              the front door: the operator contract's five tools
+    service.py       the tools as plain methods; every decision is here
+    shapes.py        what each tool takes and returns
+    tools.py         the tool table and the one way to run a tool
+    mcp_server.py    the tools on the wire, for a caller that connects in
+    relay.py         the relay: connect out to Sim Hours and collect the calls
+    signing.py       the signature check for an HTTPS endpoint
+    app.py           the web application
 registries/
   owners/            who the agents work for: goal, rules, what waits for approval
   products/          what is sold: offer, price, claims with evidence, limits
@@ -78,6 +87,46 @@ listed in `.env.example`. A missing or wrong value stops the start.
 Business facts (owners, rules, products, prices, agents) are not settings. They live in
 `registries/`, where they have a schema and a version history.
 
+## The front door
+
+Sim Hours reaches the agent through five MCP tools: `describe`, `start_session`, `deliver`,
+`status` and `stop` (operator contract v1).
+
+The agent is registered in Sim Hours with the **relay** transport: this machine connects out with
+its relay key and collects its calls, so it needs no public address. Set `OA_RELAY_URL` and
+`OA_RELAY_KEY` in `.env`.
+
+`OA_TRANSPORT=http` serves the same tools as an MCP endpoint at `http://127.0.0.1:8090/mcp`
+instead, for local use and tests.
+
+```bash
+uv run python -m operator_agent.door                      # starts whichever OA_TRANSPORT names
+docker compose --profile app up -d --build door           # the same, in a container
+```
+
+Both run every call through the same `run_tool`, so the door behaves the same either way. Over the
+relay, an item not acknowledged within 30 seconds is offered again; that is safe because of the
+saved answers below. The first relay item of each kind is kept in `records/relay_samples/` with
+secrets removed (the folder is git-ignored), so the real form of what Sim Hours sends is on file.
+
+**Stop the relay as soon as a run ends** (Ctrl+C), as Sim Hours asks.
+
+- **The door checks, saves and answers. It never thinks.** No tool calls a model or writes to the
+  world, so each answers in milliseconds whatever the agents are doing. `deliver` saves the event
+  and answers `accepted`; the work it needs is done afterwards.
+- **A repeat returns the first answer.** The first answer is kept beside the run id, event id or
+  stop id it was given for, in the same transaction as the work. A retry cannot open a run, queue
+  an event or stop a run twice.
+- **`stop` holds every unsent action** in the same transaction that closes the run, and reports
+  how many are open. An event that arrives afterwards is recorded and ignored.
+- **One run is open at a time**, because a delivery carries no run id. A new run ends the one left
+  open and withdraws the actions it wrote but never sent.
+- **The world token is a secret.** It is stored for the adapters and appears in no log, trace,
+  error message or agent context.
+- **Who may call.** The endpoint answers only to this machine and the hosts in `OA_PUBLIC_HOSTS`.
+  When `OA_WEBHOOK_SECRET` is set, every request must carry a valid Standard Webhooks signature
+  no more than five minutes old.
+
 ## Registries
 
 ```bash
@@ -117,7 +166,7 @@ run `render`. To add a product, an owner or an agent: add a file. No code change
 |---|---|---|
 | 1 | Database, settings, domain vocabulary, six ports, sandbox adapters | Done |
 | 2 | Registries and their schemas: owners, products, agents; generated offer and rules | Done |
-| 3 | The front door: the five operator contract tools | Not started |
+| 3 | The front door: the five operator contract tools over MCP and over the relay, saved answers, signature check | Done |
 | 4 | The road out: policy check, outbox, dispatcher, kill switch | Not started |
 | 5 | The road in: intake, reply reader | Not started |
 | 6 | Executor, context assembly, model router, the five agents | Not started |

@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from operator_agent.domain.enums import Mode
@@ -40,6 +40,28 @@ class Settings(BaseSettings):
     # Registries: owners, products and agents as YAML entries.
     registries_dir: Path = Path("registries")
 
+    # The front door: the operator contract's five tools, served over MCP.
+    # The owner a run is opened for when the caller names none.
+    owner_id: str = "harness-studio"
+    http_host: str = "127.0.0.1"
+    http_port: int = Field(default=8090, ge=1, le=65535)
+    # Host names the door answers to besides this machine, comma separated
+    # (the public name of a tunnel or proxy). Empty means this machine only.
+    public_hosts: str = ""
+    # How calls reach the door.
+    #   relay : this machine connects out to Sim Hours and collects its calls
+    #   http  : the caller connects in, to /mcp on this machine (local use and tests)
+    transport: Literal["http", "relay"] = "relay"
+    # Relay only: the address and key shown when the endpoint was registered.
+    relay_url: str = ""
+    relay_key: SecretStr | None = None
+    # Where the first item of each kind is kept, secrets removed. Empty: nowhere.
+    relay_samples_dir: str = "records/relay_samples"
+    # The whsec_ secret Sim Hours shows once for an HTTPS endpoint. When set,
+    # every request must carry a valid signature. Leave empty for the relay.
+    webhook_secret: SecretStr | None = None
+    repo_url: str = ""
+
     # Calls to outside services.
     port_timeout_s: float = Field(default=20.0, gt=0, le=110)
     port_max_attempts: int = Field(default=3, ge=1, le=10)
@@ -53,6 +75,15 @@ class Settings(BaseSettings):
         if not value.startswith("postgresql+psycopg://"):
             raise ValueError("database_url must start with postgresql+psycopg://")
         return value
+
+    @field_validator("webhook_secret", "relay_key", mode="before")
+    @classmethod
+    def _empty_means_none(cls, value: object) -> object:
+        return None if value == "" else value
+
+    @property
+    def public_host_list(self) -> list[str]:
+        return [host.strip() for host in self.public_hosts.split(",") if host.strip()]
 
     @field_validator("sandbox_start_time")
     @classmethod

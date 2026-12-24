@@ -30,8 +30,18 @@ class RunSession(Owned, Base):
     token_expires_at: Mapped[datetime | None] = timestamp(nullable=True)
     virtual_started_at: Mapped[datetime] = timestamp()
     deadline_at: Mapped[datetime | None] = timestamp(nullable=True)
+    owner_brief_id: Mapped[str | None] = mapped_column(String(REF_LENGTH))
+    products: Mapped[list[Any] | None] = mapped_column(JSONB)
+    # The latest virtual time any call carried. It never moves backwards.
+    virtual_now: Mapped[datetime] = timestamp()
     state: Mapped[SessionState] = mapped_column(text_enum(SessionState), default=SessionState.OPEN)
     start_answer: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # The stop that closed the run, and what was answered to it, so a repeat
+    # with the same stop id gets the same answer.
+    stop_id: Mapped[str | None] = mapped_column(String(REF_LENGTH), unique=True)
+    stop_reason: Mapped[str | None] = mapped_column(Text)
+    stop_answer: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    stopped_at: Mapped[datetime | None] = timestamp(nullable=True)
 
 
 class InboundEvent(Owned, Base):
