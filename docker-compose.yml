@@ -1,0 +1,32 @@
+name: operator-agent
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${OA_DB_USER:-operator}
+      POSTGRES_PASSWORD: ${OA_DB_PASSWORD:-operator}
+      POSTGRES_DB: ${OA_DB_NAME:-operator_agent}
+    ports:
+      - "${OA_DB_PORT:-5434}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${OA_DB_USER:-operator}", "-d", "${OA_DB_NAME:-operator_agent}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Applies database migrations, then exits:  docker compose run --rm migrate
+  migrate:
+    build: .
+    profiles: ["tools"]
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      OA_DATABASE_URL: postgresql+psycopg://${OA_DB_USER:-operator}:${OA_DB_PASSWORD:-operator}@postgres:5432/${OA_DB_NAME:-operator_agent}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
