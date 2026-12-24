@@ -2,6 +2,13 @@
 __pycache__/
 *.pyc
 
+# Tooling
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
 # Local secrets
 .env
 .env.*
