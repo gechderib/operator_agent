@@ -18,12 +18,13 @@ from operator_agent.door.app import create_app
 from operator_agent.door.relay import RelayWorker
 from operator_agent.door.service import FrontDoor
 from operator_agent.registries import load_registries
+from operator_agent.runtime import build_worker
 from operator_agent.settings import Settings, get_settings
 
 
 def serve_http(settings: Settings) -> None:
     uvicorn.run(
-        create_app(settings),
+        create_app(settings, with_worker=True),
         host=settings.http_host,
         port=settings.http_port,
         log_level=settings.log_level.lower(),
@@ -36,16 +37,22 @@ async def serve_relay(settings: Settings) -> None:
     if not settings.relay_url or settings.relay_key is None:
         raise SystemExit("OA_TRANSPORT=relay needs OA_RELAY_URL and OA_RELAY_KEY in .env")
     engine = create_engine(settings)
-    door = FrontDoor(
-        settings=settings,
-        registries=load_registries(settings.registries_dir),
-        sessions=create_session_factory(engine),
-    )
+    registries = load_registries(settings.registries_dir)
+    sessions = create_session_factory(engine)
+    door = FrontDoor(settings=settings, registries=registries, sessions=sessions)
     client = McpClient(settings.relay_url, settings.relay_key.get_secret_value())
     samples = Path(settings.relay_samples_dir) if settings.relay_samples_dir else None
+    stop = asyncio.Event()
+    work = None
+    if settings.worker_enabled:
+        # The loop that handles what the door saves runs beside it.
+        work = asyncio.create_task(build_worker(settings, registries, sessions).run_forever(stop))
     try:
-        await RelayWorker(client, door, samples_dir=samples).run_forever()
+        await RelayWorker(client, door, samples_dir=samples).run_forever(stop)
     finally:
+        stop.set()
+        if work is not None:
+            await work
         await client.aclose()
         await engine.dispose()
 

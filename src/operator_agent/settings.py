@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     webhook_secret: SecretStr | None = None
     repo_url: str = ""
 
+    # The loop behind the door: intake, the policy check and the dispatcher.
+    # Off: the door only saves what arrives (useful when another process works).
+    worker_enabled: bool = True
+    worker_interval_s: float = Field(default=2.0, gt=0, le=60)
+
     # Calls to outside services.
     port_timeout_s: float = Field(default=20.0, gt=0, le=110)
     port_max_attempts: int = Field(default=3, ge=1, le=10)

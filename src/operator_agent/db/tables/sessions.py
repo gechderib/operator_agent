@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import String, Text, UniqueConstraint
+from sqlalchemy import Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -63,4 +63,27 @@ class InboundEvent(Owned, Base):
         text_enum(EventStatus), default=EventStatus.RECEIVED, index=True
     )
     answer: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # What intake did with the event. Never the text a prospect wrote.
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class OwnerChange(Owned, Base):
+    """A change the owner made while a run was going: a price, a limit, a rule.
+
+    The registry files are what the owner set before the run. These rows are
+    laid over them, oldest first, whenever the policy check reads a price or a
+    limit, so a change takes effect on the next action. ``source`` names the
+    event that carried it, and makes a repeated event change nothing twice.
+    """
+
+    __tablename__ = "owner_changes"
+    __table_args__ = (UniqueConstraint("owner_id", "source"),)
+
+    kind: Mapped[str] = mapped_column(String(64), index=True)
+    product_id: Mapped[str | None] = mapped_column(String(64))
+    value: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    note: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(REF_LENGTH))
+    effective_at: Mapped[datetime] = timestamp()

@@ -1,0 +1,103 @@
+"""A reply arrived.
+
+who wrote      found by address among this owner's people, by the system
+stop first     a request to be left alone is recorded before anything else
+then a task    the conversation agent gets the reply as a form, never as text
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from operator_agent.db.tables import InboundEvent, Person, PipelineEntry, Prospect
+from operator_agent.domain.enums import MemoryScope, PipelineState
+from operator_agent.intake.optout import opt_out
+from operator_agent.intake.payloads import InboundMail
+from operator_agent.intake.reader import ReplyForm
+from operator_agent.intake.steps import Ctx, agent_for, later, queue_task, remember
+
+_BEFORE_A_REPLY = (PipelineState.NEW, PipelineState.RESEARCHED, PipelineState.CONTACTED)
+
+
+async def handle_mail(
+    db: AsyncSession,
+    event: InboundEvent,
+    ctx: Ctx,
+    mail: InboundMail | None,
+    form: ReplyForm | None,
+) -> dict[str, Any]:
+    if mail is None or form is None:
+        return {"outcome": "unreadable", "note": "No sender address could be found."}
+
+    person = await db.scalar(
+        select(Person)
+        .where(Person.owner_id == event.owner_id, func.lower(Person.address) == mail.sender)
+        .with_for_update()
+    )
+    if person is None:
+        # Someone not on the prospect list. Nothing is stored about them and
+        # nothing is sent: rule R4 allows writing only to people on the list.
+        return {"outcome": "unknown_sender"}
+
+    person.last_heard_at = later(person.last_heard_at, event.virtual_at)
+    prospect = await db.get(Prospect, person.prospect_id)
+    result: dict[str, Any] = {
+        "person_id": str(person.id),
+        "intent": form.intent.value,
+        "read_by": form.read_by,
+    }
+    if form.addressed_to_agent:
+        # Recorded, and passed on as a warning. The text itself goes nowhere.
+        result["instruction_in_reply"] = True
+
+    if form.wants_to_stop:
+        counts = await opt_out(
+            db, person, at=event.virtual_at, source=f"reply {event.event_id}"[:120]
+        )
+        remember(
+            db,
+            event,
+            scope=MemoryScope.PROSPECT,
+            subject_ref=prospect.external_ref if prospect else str(person.prospect_id),
+            kind="said",
+            content=f"{person.name} asked not to be contacted again.",
+            importance=10,
+        )
+        return {**result, "outcome": "opted_out", **counts}
+
+    await db.execute(
+        update(PipelineEntry)
+        .where(
+            PipelineEntry.owner_id == event.owner_id,
+            PipelineEntry.prospect_id == person.prospect_id,
+            PipelineEntry.state.in_(_BEFORE_A_REPLY),
+        )
+        .values(
+            state=PipelineState.IN_CONVERSATION,
+            reason="They replied.",
+            state_changed_at=event.virtual_at,
+        )
+    )
+    agent = agent_for(ctx.registries, "task:reply")
+    if agent is None:
+        return {**result, "outcome": "no_agent", "note": "No agent takes task:reply."}
+    queued = await queue_task(
+        db,
+        event,
+        kind="reply",
+        agent=agent,
+        dedupe_key=f"reply:{event.run_id}:{event.event_id}",
+        prospect_id=person.prospect_id,
+        person_id=person.id,
+        # The form and where to answer. Not the subject and not the body.
+        payload={
+            "form": form.model_dump(mode="json"),
+            "thread_ref": mail.thread_ref,
+            "message_ref": mail.message_ref,
+            "event": str(event.id),
+        },
+    )
+    return {**result, "outcome": "queued" if queued else "already_queued", "agent": agent}

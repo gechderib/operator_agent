@@ -5,6 +5,7 @@ uv run python -m operator_agent.door
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -18,6 +19,7 @@ from operator_agent.door.mcp_server import build_mcp_server
 from operator_agent.door.service import NAME, FrontDoor, package_version
 from operator_agent.door.signing import SignatureGate
 from operator_agent.registries import Registries, load_registries
+from operator_agent.runtime import build_worker
 from operator_agent.settings import Settings, get_settings
 
 MCP_PATH = "/mcp"
@@ -42,9 +44,11 @@ def create_app(
     *,
     registries: Registries | None = None,
     sessions: async_sessionmaker[AsyncSession] | None = None,
+    with_worker: bool = False,
 ) -> FastAPI:
     """Build the application. ``registries`` and ``sessions`` can be handed in
-    by a test; otherwise they come from the settings."""
+    by a test; otherwise they come from the settings. ``with_worker`` runs the
+    loop that handles what the door saves, for as long as the application runs."""
     settings = settings or get_settings()
     registries = registries or load_registries(settings.registries_dir)
 
@@ -69,8 +73,18 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        async with server.session_manager.run():
-            yield
+        stop = asyncio.Event()
+        work = None
+        if with_worker and settings.worker_enabled:
+            worker = build_worker(settings, registries, sessions)
+            work = asyncio.create_task(worker.run_forever(stop))
+        try:
+            async with server.session_manager.run():
+                yield
+        finally:
+            stop.set()
+            if work is not None:
+                await work
         if engine is not None:
             await engine.dispose()
 

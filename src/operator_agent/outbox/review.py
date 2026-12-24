@@ -35,7 +35,7 @@ from operator_agent.domain.enums import (
     ToolName,
 )
 from operator_agent.domain.shapes import ApprovalRequest
-from operator_agent.outbox import control, trace
+from operator_agent.outbox import control, effective, trace
 from operator_agent.outbox.drafts import ApprovalDraft, Draft, MailDraft, read_draft
 from operator_agent.outbox.policy import Facts, Recipient, Verdict, check
 from operator_agent.outbox.propose import propose
@@ -97,9 +97,9 @@ def _tool_tier(registries: Registries, action: OutboxAction) -> PolicyTier | Non
 async def gather_facts(
     db: AsyncSession, registries: Registries, action: OutboxAction, draft: Draft, now: datetime
 ) -> Facts:
-    product = registries.products.get(action.product_id or "")
-    if product is not None and product.owner != action.owner_id:
-        product = None  # another owner's product is no product of this one
+    # Another owner's product is no product of this one. The entry is read with
+    # the owner's changes during the run applied, so a new price counts at once.
+    product = await effective.product_now(db, registries, action.owner_id, action.product_id)
     open_orders = 0
     if product is not None and action.action_type is ActionType.SUBMIT_ORDER:
         open_orders = int(
@@ -193,7 +193,8 @@ async def review_one(
         return Reviewed(action.id, action.status, verdict)
 
     facts = await gather_facts(db, registries, action, draft, now)
-    verdict = check(action.action_type, draft, registries.owner(action.owner_id), facts)
+    owner = await effective.owner_now(db, registries, action.owner_id)
+    verdict = check(action.action_type, draft, owner, facts)
 
     action.policy_tier = verdict.tier
     action.policy_reason = verdict.text

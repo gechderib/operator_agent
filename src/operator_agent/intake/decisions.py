@@ -1,0 +1,261 @@
+"""The owner decided something: an approval, or a change to a price or a rule.
+
+Both arrive as events through the front door, which only Sim Hours can reach
+with the endpoint's key. A mail that *says* the owner agreed is a reply from a
+prospect and never comes this way.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from operator_agent.db.tables import Approval, InboundEvent, OutboxAction, OwnerChange
+from operator_agent.domain.enums import ActionType, MemoryScope, OutboxStatus
+from operator_agent.intake.payloads import Decision, OwnerEdit
+from operator_agent.intake.steps import Ctx, TryLater, agent_for, queue_task, remember
+from operator_agent.outbox import approvals, control
+from operator_agent.registries import overlay
+
+_KEY_PREFIX = f"{ActionType.REQUEST_APPROVAL.value}:"
+_PART = {
+    ActionType.SEND_MAIL: "mail",
+    ActionType.SUBMIT_ORDER: "order",
+    ActionType.BOOK_CALL: "call",
+}
+_RECHECK = (ActionType.SEND_MAIL, ActionType.SUBMIT_ORDER, ActionType.BOOK_CALL)
+
+
+# --- approval.decided -----------------------------------------------------------------
+
+
+async def _find_approval(db: AsyncSession, owner_id: str, refs: tuple[str, ...]) -> Approval | None:
+    """The approval a decision names. The service may name it by its own
+    reference, or echo one of ours: the approval, the action, or the key the
+    request was sent under."""
+    for ref in refs:
+        found = await approvals.find(db, owner_id, external_ref=ref)
+        if found is not None:
+            return found
+        candidate = ref.removeprefix(_KEY_PREFIX)
+        try:
+            as_id = uuid.UUID(candidate)
+        except ValueError:
+            continue
+        found = await db.scalar(
+            select(Approval)
+            .where(
+                Approval.owner_id == owner_id,
+                (Approval.id == as_id) | (Approval.action_id == as_id),
+            )
+            .with_for_update()
+        )
+        if found is not None:
+            return found
+    return None
+
+
+def _as_draft_change(action_type: ActionType, edit: dict[str, Any]) -> dict[str, Any]:
+    """An owner's edit in the shape of the draft it changes. An edit that
+    names the fields directly ("body": ...) is placed under the right part."""
+    part = _PART.get(action_type)
+    if part is None or part in edit:
+        return edit
+    top = {name: edit[name] for name in ("discount_pct", "claims") if name in edit}
+    inner = {name: value for name, value in edit.items() if name not in top}
+    return {**top, part: inner} if inner else top
+
+
+async def handle_approval(
+    db: AsyncSession, event: InboundEvent, ctx: Ctx, decision: Decision | None
+) -> dict[str, Any]:
+    if decision is None:
+        return {"outcome": "unreadable", "note": "The payload names no decision."}
+    approval = await _find_approval(db, event.owner_id, decision.refs)
+    if approval is None:
+        raise TryLater("the decision names an approval that is not recorded yet")
+
+    waiting = await db.get(OutboxAction, approval.action_id)
+    assert waiting is not None
+    edit = _as_draft_change(waiting.action_type, decision.edit) if decision.edit else None
+    try:
+        action = await approvals.decide(
+            db,
+            approval,
+            approved=decision.approved,
+            at=event.virtual_at,
+            mode=ctx.mode,
+            edit=edit if decision.approved else None,
+            note=decision.note,
+        )
+    except approvals.NotWaiting as error:
+        return {"outcome": "already_decided", "approval_id": str(approval.id), "note": str(error)}
+    except (ValidationError, ValueError):
+        # The owner's edit does not make a valid draft. Sending the unedited
+        # version would go against what they decided, so nothing moves.
+        return {
+            "outcome": "edit_not_applied",
+            "approval_id": str(approval.id),
+            "note": "The owner's edit is not a valid change to this action. It still waits.",
+        }
+
+    result = {
+        "outcome": "approved" if decision.approved else "refused",
+        "approval_id": str(approval.id),
+        "action_id": str(action.id),
+        "action_status": action.status.value,
+        "edited": bool(edit and decision.approved),
+    }
+    if result["edited"] or not decision.approved:
+        # What the owner changed or refused is a lesson for later drafts.
+        changed = ", ".join(sorted(_leaves(edit))) if result["edited"] and edit else ""
+        remember(
+            db,
+            event,
+            scope=MemoryScope.BUSINESS,
+            subject_ref=action.product_id or event.owner_id,
+            kind="owner_edit" if result["edited"] else "owner_refusal",
+            content=(
+                f"The owner changed {changed} of a {approval.kind} before approving it."
+                if result["edited"]
+                else f"The owner refused a {approval.kind}. {decision.note}".strip()
+            ),
+            importance=8,
+        )
+        agent = agent_for(ctx.registries, "event:approval.decided")
+        if agent is not None:
+            await queue_task(
+                db,
+                event,
+                kind="approval_decided",
+                agent=agent,
+                dedupe_key=f"approval:{approval.id}",
+                prospect_id=action.prospect_id,
+                person_id=action.person_id,
+                payload={**result, "kind": approval.kind},
+            )
+    return result
+
+
+def _leaves(value: dict[str, Any], prefix: str = "") -> list[str]:
+    names: list[str] = []
+    for name, inner in value.items():
+        path = f"{prefix}{name}"
+        names += _leaves(inner, f"{path}.") if isinstance(inner, dict) else [path]
+    return names
+
+
+# --- owner.changed --------------------------------------------------------------------
+
+
+def _describe(edit: OwnerEdit) -> str:
+    subject = f" of {edit.product_id}" if edit.product_id else ""
+    value = edit.value
+    if edit.kind == overlay.PRICE:
+        text = f"The owner set the price{subject} to ${value.get('price_usd')}."
+    elif edit.kind == overlay.PILOT_PRICE:
+        text = f"The owner set the pilot price{subject} to ${value.get('price_usd')}."
+    elif edit.kind == overlay.MAX_DISCOUNT:
+        text = f"The owner set the largest discount{subject} to {value.get('pct')}%."
+    elif edit.kind == overlay.PRODUCT_STATUS:
+        text = f"The owner set the status{subject} to {value.get('status')}."
+    elif edit.kind == overlay.OUTREACH:
+        text = f"The owner changed how often people may be written to: {value}."
+    elif edit.kind == overlay.RULE:
+        text = f"The owner added or changed a rule: {value.get('text')}"
+    elif edit.kind in ("pause", "resume"):
+        text = "The owner paused the work." if edit.kind == "pause" else "The owner resumed."
+    else:
+        text = "The owner changed something this system could not read. It is kept as sent."
+    return f"{text} {edit.note}".strip()
+
+
+async def handle_owner_change(
+    db: AsyncSession, event: InboundEvent, ctx: Ctx, edits: list[OwnerEdit]
+) -> dict[str, Any]:
+    products = {product.id for product in ctx.registries.products_of(event.owner_id)}
+    applied: list[str] = []
+    for index, edit in enumerate(edits):
+        product_id = edit.product_id if edit.product_id in products else None
+        if edit.kind in (overlay.PRICE, overlay.PILOT_PRICE, overlay.PRODUCT_STATUS):
+            if product_id is None and len(products) == 1:
+                product_id = next(iter(products))  # the owner has one product: it is that one
+            if product_id is None:
+                edit = OwnerEdit(
+                    overlay.OTHER, None, {"unplaced": edit.kind, **edit.value}, edit.note
+                )
+        if edit.kind == "pause":
+            await control.pause(
+                db, event.owner_id, reason=edit.note or "owner.changed", at=event.virtual_at
+            )
+        elif edit.kind == "resume":
+            await control.resume(
+                db, event.owner_id, reason=edit.note or "owner.changed", at=event.virtual_at
+            )
+        created = await db.scalar(
+            insert(OwnerChange)
+            .values(
+                id=uuid.uuid4(),
+                owner_id=event.owner_id,
+                kind=edit.kind,
+                product_id=product_id,
+                value=edit.value,
+                note=edit.note,
+                source=f"{event.run_id}:{event.event_id}:{index}"[:200],
+                effective_at=event.virtual_at,
+            )
+            .on_conflict_do_nothing(index_elements=[OwnerChange.owner_id, OwnerChange.source])
+            .returning(OwnerChange.id)
+        )
+        if created is None:
+            continue
+        applied.append(edit.kind)
+        remember(
+            db,
+            event,
+            scope=MemoryScope.BUSINESS,
+            subject_ref=product_id or event.owner_id,
+            kind="owner_change",
+            content=_describe(OwnerEdit(edit.kind, product_id, edit.value, edit.note)),
+            importance=9 if edit.kind in overlay.APPLIED_BY_CODE else 10,
+        )
+
+    rechecked = 0
+    if applied:
+        # What was allowed under the old price or limit, and has not left yet,
+        # goes back through the policy check under the new one.
+        moved = await db.execute(
+            update(OutboxAction)
+            .where(
+                OutboxAction.owner_id == event.owner_id,
+                OutboxAction.status == OutboxStatus.READY,
+                OutboxAction.action_type.in_(_RECHECK),
+            )
+            .values(status=OutboxStatus.PROPOSED, not_before=None)
+        )
+        rechecked = moved.rowcount
+        agent = agent_for(ctx.registries, "event:owner.changed")
+        if agent is not None:
+            await queue_task(
+                db,
+                event,
+                kind="owner_changed",
+                agent=agent,
+                dedupe_key=f"owner-changed:{event.run_id}:{event.event_id}",
+                payload={"changes": applied},
+            )
+    by_code = [
+        kind for kind in applied if kind in overlay.APPLIED_BY_CODE or kind in ("pause", "resume")
+    ]
+    return {
+        "outcome": "recorded" if applied else "already_recorded",
+        "changes": applied,
+        "applied_by_code": by_code,
+        "for_the_agents_to_read": [kind for kind in applied if kind not in by_code],
+        "rechecked": rechecked,
+    }

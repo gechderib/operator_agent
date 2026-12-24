@@ -4,7 +4,7 @@ from operator_agent.db.tables.evidence import GLOBAL_OWNER, ControlFlag, TraceSt
 from operator_agent.db.tables.market import Person, PipelineEntry, Prospect
 from operator_agent.db.tables.memory import Commitment, MemoryEntry
 from operator_agent.db.tables.outbound import Approval, Booking, Order, OutboxAction
-from operator_agent.db.tables.sessions import InboundEvent, RunSession
+from operator_agent.db.tables.sessions import InboundEvent, OwnerChange, RunSession
 from operator_agent.db.tables.work import Forecast, Plan, Task
 
 __all__ = [
@@ -18,6 +18,7 @@ __all__ = [
     "MemoryEntry",
     "Order",
     "OutboxAction",
+    "OwnerChange",
     "Person",
     "PipelineEntry",
     "Plan",
