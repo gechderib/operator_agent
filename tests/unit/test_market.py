@@ -90,3 +90,14 @@ def test_a_tool_shows_the_model_the_values_and_fields_it_accepts() -> None:
     shown = build_tools(None)[ToolName.WRITE_PLAN].signature()
     assert 'level: "campaign" | "prospect"' in shown
     assert "items: [{step: text" in shown
+
+
+def test_the_planner_is_not_offered_work_that_only_an_event_may_start() -> None:
+    # Real-model run 2: the planner created three "reply" tasks. They carried
+    # no reply, and the conversation agent could only ask the owner what was said.
+    from operator_agent.agents.tools import plannable_kinds
+    from operator_agent.registries import load_registries
+
+    kinds = plannable_kinds(load_registries(MARKET.parent / "registries"))
+    assert "reply" not in kinds and "rebook_call" not in kinds
+    assert {"research", "draft_first", "draft_followup", "prepare_order"} <= set(kinds)

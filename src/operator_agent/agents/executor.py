@@ -33,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from operator_agent.agents import protocol
 from operator_agent.agents.context import assemble
 from operator_agent.agents.env import Env, build_env
-from operator_agent.agents.tools import Review, Tool, ToolError, build_tools
+from operator_agent.agents.tools import Review, Tool, ToolError, build_tools, plannable_kinds
 from operator_agent.db import unit_of_work
 from operator_agent.db.tables import Task, TraceStep
 from operator_agent.domain.enums import Mode
@@ -129,12 +129,7 @@ class Executor:
         async with unit_of_work(self._sessions) as db:
             env = await self._env(db, state)
             assembled = await assemble(env)
-            kinds = sorted(
-                trigger.removeprefix("task:")
-                for agent in self._registries.agents.values()
-                for trigger in agent.triggers
-                if trigger.startswith("task:")
-            )
+            kinds = plannable_kinds(self._registries)
             how = protocol.instructions(self._granted(env), env.agent.model.max_turns, kinds)
             self._trace(
                 db,

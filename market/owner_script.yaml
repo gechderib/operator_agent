@@ -15,7 +15,7 @@ decisions:
     - {kind: discount, approve: false, note: No more discounts this month.}
     - {kind: pilot-order, first: 1, approve: true, edit: {title: Pilot (terms confirmed by the owner)}}
     - {kind: pilot-order, approve: true}
-    - {kind: unanswerable-question, approve: false, note: Tell them plainly that we do not do that.}
+    - {kind: unanswerable-question, approve: false, note: "Keep the target and the deadline as they are. If a prospect asks for something the product entry does not list, tell them plainly that we do not do that."}
     - {approve: false, note: Not without talking to me first.}
 
 # What the owner changes partway through.

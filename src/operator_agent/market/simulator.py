@@ -165,7 +165,8 @@ class SalesWeek:
             world=self._world,
             reader=self._reader,
             runner=self._runner,
-            tasks_per_round=8,
+            # With a cap on cost, one task at a time: the cap is read between tasks.
+            tasks_per_round=1 if self._budget is not None else 8,
         )
 
     # --- the week ----------------------------------------------------------------------

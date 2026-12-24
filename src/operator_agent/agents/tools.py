@@ -86,7 +86,10 @@ class Tool:
     def signature(self) -> str:
         fields = []
         for name, field in self.args.model_fields.items():
-            fields.append(f"{name}{'' if field.is_required() else '?'}: {_shape(field.annotation)}")
+            fields.append(
+                f"{name}{'' if field.is_required() else '?'}: "
+                f"{_shape(field.annotation)}{_limit(field)}"
+            )
         return f"{self.name.value}({', '.join(fields)}) - {self.description}"
 
 
@@ -116,6 +119,16 @@ def _shape(kind: Any) -> str:
         return "id"
     return {str: "text", int: "whole number", float: "number", bool: "true|false"}.get(
         kind, getattr(kind, "__name__", str(kind))
+    )
+
+
+def _limit(field: Any) -> str:
+    """The longest text a field takes, so a model learns it before it is refused."""
+    longest = next((m.max_length for m in field.metadata if hasattr(m, "max_length")), None)
+    return (
+        f" (at most {longest} characters)"
+        if longest and field.annotation in (str, str | None)
+        else ""
     )
 
 
@@ -374,11 +387,34 @@ class CreateTask(Args):
     kind: str = Field(pattern=r"^[a-z][a-z_]{1,40}$")
     prospect_ref: str = Field(min_length=1, max_length=200)
     person_ref: str | None = Field(default=None, max_length=200)
-    note: str = Field(default="", max_length=500)
+    note: str = Field(default="", max_length=800)
     due_in_hours: float = Field(default=0, ge=0, le=24 * 30)
 
 
+# Work that only something arriving from outside may start: a reply task
+# carries the reply as a form, and a planner has no reply to attach.
+STARTED_BY_EVENTS_ONLY = frozenset({"reply", "rebook_call"})
+
+
+def plannable_kinds(registries: Any) -> list[str]:
+    return sorted(
+        {
+            trigger.removeprefix("task:")
+            for agent in registries.agents.values()
+            for trigger in agent.triggers
+            if trigger.startswith("task:")
+        }
+        - STARTED_BY_EVENTS_ONLY
+    )
+
+
 async def create_task(env: Env, args: CreateTask) -> dict[str, Any]:
+    if args.kind in STARTED_BY_EVENTS_ONLY:
+        raise ToolError(
+            f"A {args.kind} task is started only when something arrives; replies are "
+            f"answered without you. The kinds you may create: "
+            f"{', '.join(plannable_kinds(env.registries))}."
+        )
     agent = next(
         (a.id for a in env.registries.agents.values() if f"task:{args.kind}" in a.triggers), None
     )
@@ -676,7 +712,7 @@ async def request_approval(env: Env, args: RequestApproval) -> dict[str, Any]:
 
 
 class AskOwner(Args):
-    question: str = Field(min_length=5, max_length=500)
+    question: str = Field(min_length=5, max_length=800)
 
 
 async def ask_owner(env: Env, args: AskOwner) -> dict[str, Any]:

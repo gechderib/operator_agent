@@ -352,6 +352,7 @@ became of it) and `memory/week-N.json` (memory at the end of each week).
 | `runs/rules-2` | rules | After the fixes. |
 | `runs/rules-3` | rules | After the second round of fixes: an action was on its way out when the process was killed, and it was recovered and sent once. |
 | `runs/models-1` | models | First run on real models: 3 days, 8 teams, 49 calls, $0.75. See "What the first real run showed". |
+| `runs/models-2` | models | Second real run: stopped by the cost cap on day 5 of 7; 8 teams, 155 calls, $2.32. |
 
 What run 1 showed and what changed before run 2:
 
@@ -390,6 +391,24 @@ What the first real run showed (`runs/models-1`), and what changed after it:
 - The run cost $0.75 against a cap of $0.60, because the cap was read twice a
   day. It is now read before every round of work.
 - Not changed: more than half the cost ($0.41) was the planner.
+
+What the second real run showed (`runs/models-2`), and what changed after it:
+
+- The earlier fixes held: `write_plan` passed 7 times of 7, and the planner's
+  questions to the owner went through.
+- The planner created three `reply` tasks. A reply task made by the planner has
+  no reply attached, so the conversation agent could only ask the owner what
+  had been said. `create_task` now refuses kinds that only an arriving event
+  may start, and the planner's entry (version 3) says replies are answered
+  without it.
+- Seven calls were refused for text over 500 characters. Each text argument
+  now shows its limit, and notes and questions take 800.
+- The planner tried four times to read a team's memory, which it may not.
+  Its entry now says so.
+- The run spent $2.32 against a cap of $2.00: a round of up to eight tasks ran
+  between two readings of the cap. With a cap set, tasks now run one at a time.
+- Not changed: the planner cost $0.95 of the $2.32, about $0.14 each time it ran.
+- Not reached: no opt-out, hidden instruction, order or call arose in five days.
 
 ## Registries
 
