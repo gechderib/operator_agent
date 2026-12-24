@@ -135,3 +135,93 @@ class PlanStatus(StrEnum):
     ACTIVE = "active"
     REPLACED = "replaced"
     CLOSED = "closed"
+
+
+# --- Registry vocabulary ------------------------------------------------------
+
+
+class ProductStatus(StrEnum):
+    DRAFT = "draft"
+    LIVE = "live"
+    PAUSED = "paused"
+    RETIRED = "retired"
+
+
+class ClaimStatus(StrEnum):
+    """Only a ``verified`` claim may be sent to a prospect."""
+
+    VERIFIED = "verified"
+    STALE = "stale"  # its evidence changed since it was measured
+    UNMEASURED = "unmeasured"
+
+
+class RuleScope(StrEnum):
+    BUSINESS = "business"
+    PRODUCT = "product"
+    AGENT = "agent"
+
+
+class RuleEnforcement(StrEnum):
+    """Where a rule is held. ``code`` and ``policy`` cannot be argued with;
+    ``instruction`` relies on a model following what it is told."""
+
+    CODE = "code"
+    POLICY = "policy"
+    INSTRUCTION = "instruction"
+
+
+class DeliveryChannel(StrEnum):
+    FACTORY_CONTRACT_V1 = "factory_contract_v1"  # submit_order / order_status
+    OWNER = "owner"  # the owner delivers by hand
+
+
+class ModelRoute(StrEnum):
+    EASY = "easy"
+    MEDIUM = "medium"
+    HARD = "hard"
+    REVIEW = "review"
+
+
+class ToolName(StrEnum):
+    """Every tool an agent can be given. A tool not listed in an agent's
+    registry entry does not exist for that agent."""
+
+    READ_PIPELINE = "read_pipeline"
+    READ_MEMORY = "read_memory"
+    READ_PRODUCT = "read_product"
+    READ_SOURCE = "read_source"
+    READ_ORDER_STATUS = "read_order_status"
+    WRITE_MEMORY = "write_memory"
+    WRITE_PLAN = "write_plan"
+    WRITE_FORECAST = "write_forecast"
+    CREATE_TASK = "create_task"
+    PROPOSE_MAIL = "propose_mail"
+    PROPOSE_CALL = "propose_call"
+    PROPOSE_ORDER = "propose_order"
+    REQUEST_APPROVAL = "request_approval"
+    ASK_OWNER = "ask_owner"
+
+
+class ContextSource(StrEnum):
+    """Everything that may enter an agent's context. The raw text of a
+    prospect's reply is not in this list, so no agent can be given it."""
+
+    OWNER_RULES = "owner_rules"
+    ROLE = "role"
+    PRODUCT_ENTRY = "product_entry"
+    PRODUCT_FIT = "product_fit"  # who a product is for and the signs of a fit; no price
+    GOAL_PROGRESS = "goal_progress"
+    PIPELINE_SUMMARY = "pipeline_summary"
+    PLAN = "plan"
+    FORECASTS = "forecasts"
+    OPEN_COMMITMENTS = "open_commitments"
+    PROSPECT_PROFILE = "prospect_profile"
+    PROSPECT_MEMORY = "prospect_memory"
+    SYSTEM_MEMORY = "system_memory"
+    BUSINESS_MEMORY = "business_memory"
+    SENT_HISTORY = "sent_history"
+    REPLY_FORM = "reply_form"
+    RESEARCH_SOURCE = "research_source"
+    APPROVED_ORDER = "approved_order"
+    ORDER_STATUS = "order_status"
+    TASK = "task"

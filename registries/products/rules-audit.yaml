@@ -1,0 +1,47 @@
+# A second product, to show that a product is an entry and not code. It is a
+# service the owner delivers by hand, with no software behind it.
+id: rules-audit
+version: 1
+status: live
+owner: harness-studio
+name: Rules audit
+
+delivers:
+  outcome: A written review of a team's business rules that lists gaps, contradictions and rules that cannot be checked.
+  for_whom: Teams whose rules live in documents and tickets and who are not sure the rules agree with each other.
+  fit_signals:
+    - The team's rules are spread over several documents.
+    - Staff give different answers to the same case.
+    - The team is not ready to have software built from its rules.
+
+offer:
+  unit: audit
+  price_usd: 500
+  max_discount_pct: 10
+
+# No capability has been measured, so no claim may be made to a prospect.
+claims: []
+
+limits:
+  - It is a document, not software. Nothing is built or changed.
+  - It covers the rules the team sends. It does not find rules nobody wrote down.
+  - No result from an earlier audit exists to show.
+
+delivery_channel:
+  kind: owner
+  note: The owner carries out the audit. An order is handed to the owner.
+
+capacity:
+  pilots_at_once: 2
+  lead_time_days: 5
+
+objections:
+  - topic: what-do-we-get
+    question: What do we receive?
+    answer: >-
+      One document listing each gap, contradiction and uncheckable rule found in
+      the rules you send, with the place it was found. It is written by the owner.
+    claims: []
+
+lineage:
+  - {version: 1, changed_on: 2026-12-24, by: owner, why: First entry.}

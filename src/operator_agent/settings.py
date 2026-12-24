@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, field_validator
@@ -35,6 +36,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://operator:operator@localhost:5434/operator_agent"
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_echo: bool = False
+
+    # Registries: owners, products and agents as YAML entries.
+    registries_dir: Path = Path("registries")
 
     # Calls to outside services.
     port_timeout_s: float = Field(default=20.0, gt=0, le=110)

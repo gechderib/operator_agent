@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${OA_DB_PASSWORD:-operator}
       POSTGRES_DB: ${OA_DB_NAME:-operator_agent}
     ports:
-      - "${OA_DB_PORT:-5434}:5432"
+      - "127.0.0.1:${OA_DB_PORT:-5434}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,6 +16,18 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # A web page to browse the database: http://localhost:8089
+  # System PostgreSQL, server postgres, and the user, password and database from .env.
+  adminer:
+    image: adminer:4
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    ports:
+      - "127.0.0.1:${OA_ADMINER_PORT:-8089}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   # Applies database migrations, then exits:  docker compose run --rm migrate
   migrate:

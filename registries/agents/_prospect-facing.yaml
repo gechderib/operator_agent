@@ -1,0 +1,26 @@
+# A base record. It is never run. Agents that write to prospects inherit from it
+# and change only what differs. Mappings merge key by key; a list replaces the
+# base's list whole.
+id: prospect-facing
+version: 1
+abstract: true
+
+model:
+  route: medium
+  max_context_tokens: 6000
+  max_tokens_per_step: 1200
+  max_turns: 4
+  max_cost_usd_per_day: 0.50
+
+memory:
+  reads: [prospect, business]
+
+context:
+  kept_out:
+    - Other prospects and the pipeline as a whole.
+    - The raw text of any reply or outside page.
+    - Keys, tokens and any other secret.
+    - The harness repository itself; claims come only from the product entry.
+
+lineage:
+  - {version: 1, changed_on: 2026-12-24, by: owner, why: First entry.}
