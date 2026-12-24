@@ -68,6 +68,16 @@ async def handle_mail(
         )
         return {**result, "outcome": "opted_out", **counts}
 
+    # They answered: the follow-up that was scheduled is no longer the next step.
+    await db.execute(
+        update(PipelineEntry)
+        .where(
+            PipelineEntry.owner_id == event.owner_id,
+            PipelineEntry.prospect_id == person.prospect_id,
+            PipelineEntry.next_action == "draft_followup",
+        )
+        .values(next_action=None, next_due_at=None)
+    )
     await db.execute(
         update(PipelineEntry)
         .where(

@@ -149,3 +149,49 @@ async def test_without_a_world_events_are_still_handled_and_nothing_is_sent(
     await opened.deliver(event("e1", "tick", 1))
     report = await worker.cycle()
     assert (report.events, report.reviewed, report.sent) == (1, 1, 0)
+
+
+async def test_the_worlds_tools_are_listed_once_and_the_token_is_not_written(
+    opened: FrontDoor, sessions: Sessions, tmp_path: Path
+) -> None:
+    import json
+
+    import httpx
+
+    from operator_agent.adapters.discovery import WorldDiscovery
+
+    calls: list[str] = []
+
+    def world(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer test-token-not-a-real-one"
+        body = json.loads(request.content)
+        calls.append(body["method"])
+        if body["method"] == "initialize":
+            result: dict[str, Any] = {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "serverInfo": {"name": "w", "version": "1"},
+            }
+        elif body["method"] == "tools/list":
+            result = {
+                "tools": [
+                    {
+                        "name": "mail_send",
+                        "description": "Send a mail.",
+                        "inputSchema": {"type": "object"},
+                    }
+                ]
+            }
+        else:
+            return httpx.Response(202)
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": body.get("id"), "result": result})
+
+    discovery = WorldDiscovery(
+        sessions=sessions, folder=tmp_path, transport=httpx.MockTransport(world)
+    )
+    assert await discovery.run_once() == ["run-1"]
+    assert await discovery.run_once() == []  # once per run
+    written = (tmp_path / "run-1.json").read_text()
+    assert json.loads(written)["tools"][0]["name"] == "mail_send"
+    assert "test-token" not in written
+    assert "tools/call" not in calls  # it lists, and calls nothing

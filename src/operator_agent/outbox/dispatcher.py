@@ -30,7 +30,15 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from operator_agent.db import unit_of_work
-from operator_agent.db.tables import Approval, Booking, Order, OutboxAction, Person
+from operator_agent.db.tables import (
+    Approval,
+    Booking,
+    Order,
+    OutboxAction,
+    Person,
+    PipelineEntry,
+    Prospect,
+)
 from operator_agent.domain.enums import (
     ActionType,
     BookingStatus,
@@ -38,8 +46,9 @@ from operator_agent.domain.enums import (
     Mode,
     OrderStatus,
     OutboxStatus,
+    PipelineState,
 )
-from operator_agent.domain.shapes import Receipt
+from operator_agent.domain.shapes import PipelineUpdate, Receipt
 from operator_agent.outbox import control, trace
 from operator_agent.outbox.drafts import (
     ApprovalDraft,
@@ -50,11 +59,31 @@ from operator_agent.outbox.drafts import (
     PipelineDraft,
     read_draft,
 )
+from operator_agent.outbox.propose import propose
 from operator_agent.ports import PortRejected, PortUnavailable, World
 
 log = logging.getLogger(__name__)
 
 _CONTACTS_A_PERSON = (ActionType.SEND_MAIL, ActionType.BOOK_CALL)
+# Which states each step forward may be taken from.
+_BEFORE: dict[PipelineState, tuple[PipelineState, ...]] = {
+    PipelineState.CONTACTED: (PipelineState.NEW, PipelineState.RESEARCHED),
+    PipelineState.CALL_BOOKED: (
+        PipelineState.NEW,
+        PipelineState.RESEARCHED,
+        PipelineState.CONTACTED,
+        PipelineState.IN_CONVERSATION,
+    ),
+    PipelineState.PILOT_ORDERED: (
+        PipelineState.NEW,
+        PipelineState.RESEARCHED,
+        PipelineState.CONTACTED,
+        PipelineState.IN_CONVERSATION,
+        PipelineState.CALL_BOOKED,
+        PipelineState.PILOT_OFFERED,
+        PipelineState.WITH_OWNER,
+    ),
+}
 
 
 @dataclass
@@ -324,6 +353,9 @@ class Dispatcher:
                     status_at=now,
                 )
             )
+            await self._move_pipeline(
+                db, action, PipelineState.PILOT_ORDERED, "The pilot order is placed.", now
+            )
         elif isinstance(draft, CallDraft):
             await db.execute(
                 update(Booking)
@@ -332,12 +364,59 @@ class Dispatcher:
                 )
                 .values(status=BookingStatus.BOOKED, external_ref=receipt.ref, status_at=now)
             )
+            await self._move_pipeline(db, action, PipelineState.CALL_BOOKED, "Call booked.", now)
+        elif isinstance(draft, MailDraft):
+            await self._move_pipeline(
+                db, action, PipelineState.CONTACTED, "First message sent.", now
+            )
         elif isinstance(draft, ApprovalDraft) and draft.for_action is not None:
             # Keep the service's reference, so its later decision finds the approval.
             await db.execute(
                 update(Approval)
                 .where(Approval.owner_id == action.owner_id, Approval.action_id == draft.for_action)
                 .values(external_ref=receipt.ref)
+            )
+
+    async def _move_pipeline(
+        self,
+        db: AsyncSession,
+        action: OutboxAction,
+        state: PipelineState,
+        reason: str,
+        now: datetime,
+    ) -> None:
+        """A carried-out action moves the prospect forward, never back: a
+        message to a team already in conversation changes nothing."""
+        if action.prospect_id is None or action.product_id is None:
+            return
+        earlier = _BEFORE[state]
+        moved = await db.execute(
+            update(PipelineEntry)
+            .where(
+                PipelineEntry.owner_id == action.owner_id,
+                PipelineEntry.prospect_id == action.prospect_id,
+                PipelineEntry.product_id == action.product_id,
+                PipelineEntry.state.in_(earlier),
+            )
+            .values(state=state, reason=reason, state_changed_at=now)
+        )
+        if not moved.rowcount:
+            return
+        prospect = await db.get(Prospect, action.prospect_id)
+        if prospect is not None:
+            # The market's own record is told through the outbox, like anything else.
+            await propose(
+                db,
+                owner_id=action.owner_id,
+                draft=PipelineDraft(
+                    update=PipelineUpdate(
+                        prospect_ref=prospect.external_ref, state=state, reason=reason
+                    )
+                ),
+                key_parts=(prospect.id, action.product_id, state.value),
+                created_by="system",
+                now=now,
+                product_id=action.product_id,
             )
 
     async def _record_failure(

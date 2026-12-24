@@ -5,7 +5,7 @@ from operator_agent.db.tables.market import Person, PipelineEntry, Prospect
 from operator_agent.db.tables.memory import Commitment, MemoryEntry
 from operator_agent.db.tables.outbound import Approval, Booking, Order, OutboxAction
 from operator_agent.db.tables.sessions import InboundEvent, OwnerChange, RunSession
-from operator_agent.db.tables.work import Forecast, Plan, Task
+from operator_agent.db.tables.work import Forecast, Plan, Task, WorkspaceFile
 
 __all__ = [
     "GLOBAL_OWNER",
@@ -26,4 +26,5 @@ __all__ = [
     "RunSession",
     "Task",
     "TraceStep",
+    "WorkspaceFile",
 ]

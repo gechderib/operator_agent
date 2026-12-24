@@ -19,7 +19,7 @@ from operator_agent.door.mcp_server import build_mcp_server
 from operator_agent.door.service import NAME, FrontDoor, package_version
 from operator_agent.door.signing import SignatureGate
 from operator_agent.registries import Registries, load_registries
-from operator_agent.runtime import build_worker
+from operator_agent.runtime import serve
 from operator_agent.settings import Settings, get_settings
 
 MCP_PATH = "/mcp"
@@ -76,8 +76,7 @@ def create_app(
         stop = asyncio.Event()
         work = None
         if with_worker and settings.worker_enabled:
-            worker = build_worker(settings, registries, sessions)
-            work = asyncio.create_task(worker.run_forever(stop))
+            work = asyncio.create_task(serve(settings, registries, sessions, stop))
         try:
             async with server.session_manager.run():
                 yield

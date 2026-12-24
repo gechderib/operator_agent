@@ -35,7 +35,7 @@ src/operator_agent/
     factory.py       picks the adapters for the configured mode
   db/
     base.py          what every table shares, including the owner on every row
-    tables/          sessions, market, work, memory, outbound, evidence
+    tables/          sessions, market, work (plans, tasks, files), memory, outbound, evidence
     engine.py        engine, session factory, unit of work
   registries/        schemas, loader and renderer for the three registries
     overlay.py       an entry as it stands after the owner's changes during a run
@@ -57,8 +57,23 @@ src/operator_agent/
     decisions.py     the owner's approval, and the owner's change to a price or a rule
     updates.py       a call or an order moved on; the heartbeat
     worker.py        takes events one at a time, oldest first, each exactly once
+  models/            model calls: one interface, several providers
+    router.py        an agent names a route; the settings say which model answers
+    claude_cli.py    the Claude command-line tool, with no tools and no session
+    openrouter.py    OpenRouter, for where the Claude command is not installed
+    scripted.py      a model that answers from a script (tests, the simulator)
+  agents/            one executor that runs any agent entry
+    context.py       builds what an agent is shown from its entry's recipe
+    tools.py         the seventeen tools; every one is plain code
+    protocol.py      how an agent asks for a tool: one JSON step per turn
+    executor.py      the loop as a LangGraph graph: assemble, think, act, finish
+    checkpoints.py   where each step is saved, in PostgreSQL
+    runner.py        the agents' task queue
+    planning.py      when the lead agent is woken
+    reader.py        the model that turns a reply into a form (no tools)
+    reviewer.py      the model that reads a draft before it is proposed
   runtime/
-    worker.py        the loop behind the door: intake, policy check, dispatcher
+    worker.py        the loop behind the door, and the agents' queue beside it
   door/              the front door: the operator contract's five tools
     service.py       the tools as plain methods; every decision is here
     shapes.py        what each tool takes and returns
@@ -235,10 +250,73 @@ practice run shows the real names, and they go at the front of the lists in `pay
 rule the owner writes in words, and a change that cannot be read, are kept for the agents to
 read and are not applied by code.
 
+## The agents
+
+There is no code per agent. An agent is a registry entry: instructions, a model route, tools
+with tiers, a context recipe, memory scopes and triggers. One executor runs whichever entry a
+task names. A new specialist is a new file in `registries/agents/`.
+
+```
+assemble  ->  think  ->  act  ->  think  ->  act  ...  ->  finish
+```
+
+- **assemble** builds the context from the entry's recipe, part by part, each within its size.
+- **think** is one model call. The model answers with one JSON step: a tool and its arguments,
+  or "done".
+- **act** checks the step against the entry's tools, checks the arguments, and runs the tool.
+
+The loop is a LangGraph graph, saved after every node under the task's id in PostgreSQL
+(schema `agent_checkpoints`). A task cut short by a crash goes on from its last saved step, and
+every tool is safe to repeat.
+
+**It is a deep agent.** The four parts, and where each is:
+
+| Part | Here |
+|---|---|
+| Planning tool | `write_plan`, held only by the lead. Three levels: the campaign plan, a plan per prospect, and the single next step, which is a task. |
+| Sub-agents | The lead hands each step to a specialist with `create_task`. Each specialist runs with its own context and its own tools, and sees nothing of the others' conversations. |
+| File system | `read_file`, `write_file`, `list_files` over working files in the database. Research writes `research/<team>.md`; the agents that write to that team read it. |
+| Detailed instructions | Each entry's `instructions`, filled with the owner's name, voice, product and goal. |
+
+**What an agent is shown is decided by its entry, not by the agent.** A source that is not in
+the recipe does not exist for that agent. The lead sees every team and no price. Research sees
+who the product is for and no price. Nobody is shown the raw text of a reply, the world's
+token, or another owner's data, because no part is built from them. Rules, the product entry
+and open promises are marked protected and are never cut to fit. Memory is recalled by
+importance and recency: an entry loses half its recency every two weeks, and importance does
+not fade. The trace keeps each part's source and size, never its text.
+
+**What an agent can do is decided by its entry too.** A tool that is not granted does not exist
+for that agent. Who a tool acts on comes from the task: an agent answering one person cannot
+address anyone outside that person's team. A pilot order's price is worked out by code from
+the product entry. A draft goes through the policy check at once, and the agent is told the
+outcome, so a refused draft can be rewritten once. A task has one message.
+
+**Two models read and cannot act.** The reader turns a reply into a form and has no tools. The
+reviewer reads a draft for what patterns cannot see (a claim in prose, a promise of a date) and
+can only send it back. It can never let a draft through: the policy check runs after it.
+
+**Plain code decides when a model is called.** The lead is woken once when there are teams
+waiting for a decision, and at most once per virtual day. No agent runs while the owner has
+paused or the run is stopped. Each agent has a daily budget in its entry; when it is spent,
+its tasks wait.
+
+## Models
+
+An agent entry names a route (`easy`, `medium`, `hard`, `review`), never a model. `.env` says
+which model serves each route and in which order the providers are tried.
+
+- `OA_MODELS_ENABLED=false` is the default. No agent runs and nothing is spent until it is `true`.
+- `claude_cli` runs the Claude command on this machine with no tools, no MCP servers, no
+  settings and no saved session, in an empty folder. The prompt goes in on standard input.
+- `openrouter` is tried next, and only if `OA_OPENROUTER_API_KEY` is set. The Claude command is
+  not inside the container image, so a container needs this key to run the agents.
+
 ## The loop behind the door
 
 `python -m operator_agent.door` also runs a loop, a round every `OA_WORKER_INTERVAL_S` seconds:
-intake, then the policy check over what was proposed, then the dispatcher. Each part is safe to
+intake, then the policy check over what was proposed, then the dispatcher. The agents' queue
+runs beside it, so a model call that takes seconds never holds up an event or a message. Each part is safe to
 run again after a crash, so the loop keeps no state of its own. In `simhours` mode the world
 adapters are not written yet, so events are handled and actions are checked, and nothing is sent.
 
@@ -284,7 +362,7 @@ run `render`. To add a product, an owner or an agent: add a file. No code change
 | 3 | The front door: the five operator contract tools over MCP and over the relay, saved answers, signature check | Done |
 | 4 | The road out: policy check, outbox, approvals, dispatcher, kill switch | Done |
 | 5 | The road in: intake, reply reader, owner changes, the loop behind the door | Done |
-| 6 | Executor, context assembly, model router, the five agents | Not started |
+| 6 | Executor on LangGraph with checkpoints, context assembly, model router, tools, the five agents, reader and reviewer | Done, tested with a scripted model |
 | 7 | Sim Hours adapters, own market simulator, evals, documents | Not started |
 
 ## Credits

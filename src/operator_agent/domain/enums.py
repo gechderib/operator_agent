@@ -200,6 +200,10 @@ class ToolName(StrEnum):
     PROPOSE_ORDER = "propose_order"
     REQUEST_APPROVAL = "request_approval"
     ASK_OWNER = "ask_owner"
+    # The agents' own working files: notes and findings that outlive one run.
+    READ_FILE = "read_file"
+    WRITE_FILE = "write_file"
+    LIST_FILES = "list_files"
 
 
 class ContextSource(StrEnum):

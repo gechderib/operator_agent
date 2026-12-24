@@ -93,7 +93,11 @@ def test_only_the_planner_plans_and_only_pilot_delivery_orders() -> None:
     ]
     assert not agents["lead"].has_tool(ToolName.PROPOSE_MAIL)
     assert not agents["research"].has_tool(ToolName.PROPOSE_MAIL)
-    assert [grant.name for grant in agents["outreach"].tools] == [ToolName.PROPOSE_MAIL]
+    # Outreach can read its notes and propose a message, and nothing else.
+    assert {grant.name for grant in agents["outreach"].tools} == {
+        ToolName.READ_FILE,
+        ToolName.PROPOSE_MAIL,
+    }
 
 
 def test_research_is_not_given_the_price() -> None:

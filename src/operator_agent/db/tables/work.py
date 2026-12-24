@@ -77,3 +77,21 @@ class Task(Owned, Base):
     finished_at: Mapped[datetime | None] = timestamp(nullable=True)
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class WorkspaceFile(Owned, Base):
+    """A working file an agent wrote: research notes on a team, a draft plan.
+
+    The agents' file system. A file belongs to one owner, has a path, and is
+    replaced whole when written again. It holds an agent's own words, never
+    the raw text of a reply or an outside page.
+    """
+
+    __tablename__ = "workspace_files"
+    __table_args__ = (UniqueConstraint("owner_id", "path"),)
+
+    path: Mapped[str] = mapped_column(String(300))
+    content: Mapped[str] = mapped_column(Text)
+    written_by: Mapped[str] = mapped_column(String(64))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at: Mapped[datetime] = timestamp()

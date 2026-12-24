@@ -1,6 +1,6 @@
 # The lead agent: the planner. It never writes to a prospect.
 id: lead
-version: 1
+version: 2
 
 role: Plans the sales work toward the owner's goal and hands each next step to the right specialist.
 goal: Reach the owner's goal inside the window, and say plainly when it is at risk.
@@ -43,6 +43,9 @@ model:
   max_cost_usd_per_day: 1.00
 
 tools:
+  - {name: read_file, tier: act}
+  - {name: write_file, tier: act}
+  - {name: list_files, tier: act}
   - {name: read_pipeline, tier: act}
   - {name: read_memory, tier: act}
   - {name: write_plan, tier: act}
@@ -75,3 +78,4 @@ triggers:
 
 lineage:
   - {version: 1, changed_on: 2026-12-24, by: owner, why: First entry.}
+  - {version: 2, changed_on: 2026-12-24, by: owner, why: "Working files: the agents' own notes that outlive one run."}

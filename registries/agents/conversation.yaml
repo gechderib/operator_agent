@@ -1,7 +1,7 @@
 # The conversation agent: answers a person who replied.
 # It is given the reply as a filled form, never as raw text.
 id: conversation
-version: 2
+version: 3
 base: prospect-facing
 
 role: Answers a person who replied, and brings the owner a call when the team is ready.
@@ -57,6 +57,7 @@ model:
   max_cost_usd_per_day: 1.00
 
 tools:
+  - {name: read_file, tier: act}
   - {name: propose_mail, tier: act_and_tell}
   - {name: propose_call, tier: act_and_tell}
   - {name: request_approval, tier: act}
@@ -86,3 +87,4 @@ triggers:
 lineage:
   - {version: 1, changed_on: 2026-12-24, by: owner, why: First entry.}
   - {version: 2, changed_on: 2026-12-24, by: owner, why: Do not repeat a figure the person named.}
+  - {version: 3, changed_on: 2026-12-24, by: owner, why: "Working files: the agents' own notes that outlive one run."}

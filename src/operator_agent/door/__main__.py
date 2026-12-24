@@ -18,7 +18,7 @@ from operator_agent.door.app import create_app
 from operator_agent.door.relay import RelayWorker
 from operator_agent.door.service import FrontDoor
 from operator_agent.registries import load_registries
-from operator_agent.runtime import build_worker
+from operator_agent.runtime import serve
 from operator_agent.settings import Settings, get_settings
 
 
@@ -46,7 +46,7 @@ async def serve_relay(settings: Settings) -> None:
     work = None
     if settings.worker_enabled:
         # The loop that handles what the door saves runs beside it.
-        work = asyncio.create_task(build_worker(settings, registries, sessions).run_forever(stop))
+        work = asyncio.create_task(serve(settings, registries, sessions, stop))
     try:
         await RelayWorker(client, door, samples_dir=samples).run_forever(stop)
     finally:
