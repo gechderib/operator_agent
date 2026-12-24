@@ -1,7 +1,7 @@
 # The Week 2 verified delivery harness, sold as a service.
 # Prices are the owner's to change. Every claim names the file that shows it.
 id: delivery-harness
-version: 1
+version: 2
 status: live
 owner: harness-studio
 name: Verified delivery harness
@@ -73,15 +73,22 @@ claims:
       commit: 8e5f1c2
     measured_on: 2026-12-17
     status: verified
+  - id: graded-run
+    text: In its graded run, an app the harness built and then changed while serving scored 95 out of 100 across a full shift of service desk cases. Three cases were still wrong.
+    evidence:
+      repo: gechderib/delivery-harness
+      file: CLAIMS.md
+      commit: 8e5f1c2
+    measured_on: 2026-12-20
+    status: verified
   - id: change-turnaround
     text: How long a change order takes from order to release.
     status: unmeasured
 
 limits:
   - It has only been shown on small rule-based service desk apps. Other kinds of software have not been tried.
-  - A version is released when 85% of its checks pass, not 100%. The failing checks are listed with each release.
+  - The release gate is 85% of a version's checks, not 100%. The failing checks are listed with each release. The graded run scored 95 out of 100, and three of its cases were still wrong.
   - Weak checks are recorded and do not block a release.
-  - It does not handle phone calls or any channel other than the service tools it is given.
   - No dollar cost per build is recorded, only tokens and seconds.
   - There is no measured figure for how long a change order takes, so none may be quoted.
 
@@ -100,9 +107,10 @@ objections:
       No person reviews each change. A release must pass checks written from your
       rules by a different model from the one that built the app, and the builder
       never sees those checks. Each release also records how many planted bugs the
-      checks caught. A version is released at 85% of its checks, and the failing
-      ones are listed with the release, so you can see what was not covered.
-    claims: [independent-checks, gated-release, planted-bugs]
+      checks caught. The gate releases a version at 85% of its checks and lists the
+      failing ones, so you can see what was not covered. In its graded run the
+      released app scored 95 out of 100.
+    claims: [independent-checks, gated-release, planted-bugs, graded-run]
   - topic: double-actions
     question: Could it charge or refund a customer twice?
     answer: >-
@@ -124,3 +132,4 @@ objections:
 
 lineage:
   - {version: 1, changed_on: 2026-12-24, by: owner, why: First entry. Claims taken from the Week 2 repository.}
+  - {version: 2, changed_on: 2026-12-24, by: owner, why: Added the graded run score of 95. Removed a limit that was not in the records.}

@@ -104,7 +104,7 @@ def test_research_is_not_given_the_price() -> None:
 
 def test_a_second_product_is_data_with_nothing_to_claim() -> None:
     registries = load_registries(REAL)
-    assert len(registries.product("delivery-harness").sendable_claims) == 6
+    assert len(registries.product("delivery-harness").sendable_claims) == 7
     assert registries.product("rules-audit").sendable_claims == ()
     unmeasured = registries.product("delivery-harness").claim("change-turnaround")
     assert unmeasured.status is ClaimStatus.UNMEASURED
@@ -327,7 +327,8 @@ def test_the_offer_shows_price_evidence_and_limits() -> None:
     assert "400 USD per accepted change" in offer
     assert "Pilot: 3 x accepted change for 900 USD, 2 weeks." in offer
     assert "tests/integration/test_generated_live.py" in offer
-    assert "released when 85% of its checks pass" in offer
+    assert "scored 95 out of 100" in offer
+    assert "release gate is 85%" in offer
     assert "No capability claim is registered" in offer  # the rules audit
 
 

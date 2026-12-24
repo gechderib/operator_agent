@@ -8,7 +8,7 @@ What each owner sells, at what price, with the evidence for every claim.
 
 ### Verified delivery harness
 
-`delivery-harness`, version 1, status live.
+`delivery-harness`, version 2, status live.
 
 **What it delivers.** A small business app built from a team's written rules, checked before release, with later rule changes built and switched in while the old version keeps serving.
 
@@ -36,6 +36,7 @@ What each owner sells, at what price, with the evidence for every claim.
 | Planted bugs are run against the checks at each release and the result is recorded. The checks caught 12 of 12 on two products and 4 of 12 on a third. | verified | 2026-12-17 | `examiner/halden-trail-e387b442/planted-bugs.1.0.0.json` in gechderib/delivery-harness at `8e5f1c2` |
 | A change is built, gated and switched in while the old version keeps serving, and every delivery records the version that served it. | verified | 2026-12-17 | `tests/integration/test_generated_live.py` in gechderib/delivery-harness at `8e5f1c2` |
 | Every build stage is recorded with its agent, model, calls, tokens, seconds, outcome and commit. | verified | 2026-12-17 | `RESULTS.md` in gechderib/delivery-harness at `8e5f1c2` |
+| In its graded run, an app the harness built and then changed while serving scored 95 out of 100 across a full shift of service desk cases. Three cases were still wrong. | verified | 2026-12-20 | `CLAIMS.md` in gechderib/delivery-harness at `8e5f1c2` |
 | How long a change order takes from order to release. | unmeasured | not measured | none |
 
 Only a claim marked verified may be made to a prospect.
@@ -43,9 +44,8 @@ Only a claim marked verified may be made to a prospect.
 **What it does not do**
 
 - It has only been shown on small rule-based service desk apps. Other kinds of software have not been tried.
-- A version is released when 85% of its checks pass, not 100%. The failing checks are listed with each release.
+- The release gate is 85% of a version's checks, not 100%. The failing checks are listed with each release. The graded run scored 95 out of 100, and three of its cases were still wrong.
 - Weak checks are recorded and do not block a release.
-- It does not handle phone calls or any channel other than the service tools it is given.
 - No dollar cost per build is recorded, only tokens and seconds.
 - There is no measured figure for how long a change order takes, so none may be quoted.
 
