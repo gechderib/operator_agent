@@ -234,7 +234,10 @@ async def write_memory(env: Env, args: WriteMemory) -> dict[str, Any]:
         raise ToolError(f"This agent may not write {args.scope.value} memory.")
     _no_secret(env, args.content)
     if args.scope is MemoryScope.PROSPECT:
-        subject = (await _prospect(env, args.subject_ref)).external_ref
+        # A task about one team files under that team, whatever name the agent
+        # gave (a real model named the person instead, and lost a turn to it).
+        team = env.prospect or await _prospect(env, args.subject_ref)
+        subject = team.external_ref
     else:
         subject = args.subject_ref or env.owner_id
     source = f"{env.agent.id}:{_key(env, args.content[:24])}"[:200]
