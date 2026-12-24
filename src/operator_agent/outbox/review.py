@@ -91,7 +91,11 @@ def _tool_tier(registries: Registries, action: OutboxAction) -> PolicyTier | Non
         return PolicyTier.ACT
     if action.created_by not in registries.agents:
         return None
-    return registries.tier_for(action.owner_id, action.created_by, tool)
+    tier = registries.tier_for(action.owner_id, action.created_by, tool)
+    if tier is None and action.action_type is ActionType.REQUEST_APPROVAL:
+        # A question to the owner is the same action, reached through the other tool.
+        tier = registries.tier_for(action.owner_id, action.created_by, ToolName.ASK_OWNER)
+    return tier
 
 
 async def gather_facts(

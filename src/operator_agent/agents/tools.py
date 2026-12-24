@@ -20,7 +20,9 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from enum import Enum
+from types import UnionType
+from typing import Any, Literal, Union, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, update
@@ -84,11 +86,37 @@ class Tool:
     def signature(self) -> str:
         fields = []
         for name, field in self.args.model_fields.items():
-            kind = getattr(field.annotation, "__name__", str(field.annotation)).replace(
-                "typing.", ""
-            )
-            fields.append(f"{name}{'' if field.is_required() else '?'}: {kind}")
+            fields.append(f"{name}{'' if field.is_required() else '?'}: {_shape(field.annotation)}")
         return f"{self.name.value}({', '.join(fields)}) - {self.description}"
+
+
+def _shape(kind: Any) -> str:
+    """A type as a model can read it: the values a field accepts, and the
+    fields of anything nested, not just the word "list" or "Literal"."""
+    origin, inner = get_origin(kind), get_args(kind)
+    if origin is Literal:
+        return " | ".join(f'"{value}"' for value in inner)
+    if origin in (UnionType, Union):
+        return _shape(next(part for part in inner if part is not type(None)))
+    if origin is list:
+        return f"[{_shape(inner[0]) if inner else 'any'}, ...]"
+    if origin is dict or kind is dict:
+        return "object"
+    if isinstance(kind, type) and issubclass(kind, Enum):
+        return " | ".join(f'"{member.value}"' for member in kind)
+    if isinstance(kind, type) and issubclass(kind, BaseModel):
+        parts = [
+            f"{name}{'' if field.is_required() else '?'}: {_shape(field.annotation)}"
+            for name, field in kind.model_fields.items()
+        ]
+        return "{" + ", ".join(parts) + "}"
+    if kind is datetime:
+        return "time with zone, e.g. 2027-01-12T15:00:00+00:00"
+    if kind is uuid.UUID:
+        return "id"
+    return {str: "text", int: "whole number", float: "number", bool: "true|false"}.get(
+        kind, getattr(kind, "__name__", str(kind))
+    )
 
 
 def _key(env: Env, *more: object) -> str:

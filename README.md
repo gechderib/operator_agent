@@ -351,6 +351,7 @@ became of it) and `memory/week-N.json` (memory at the end of each week).
 | `runs/rules-1` | rules | First run. Three hard cases were never reached and three calls were dropped; see below. |
 | `runs/rules-2` | rules | After the fixes. |
 | `runs/rules-3` | rules | After the second round of fixes: an action was on its way out when the process was killed, and it was recovered and sent once. |
+| `runs/models-1` | models | First run on real models: 3 days, 8 teams, 49 calls, $0.75. See "What the first real run showed". |
 
 What run 1 showed and what changed before run 2:
 
@@ -374,6 +375,21 @@ What changed before run 3:
 - A tool step in the traces now carries the arguments the agent gave.
 - An owner's yes to a question an agent asked now reaches the planner. Before,
   only a refusal or an edit did.
+
+What the first real run showed (`runs/models-1`), and what changed after it:
+
+- The planner failed `write_plan` five times out of six and `create_task`
+  three times out of nine, and twice used all its turns. It was shown only
+  `level: Literal, items: list` and no list of task kinds. Each tool now shows
+  the values and nested fields it accepts, and the task kinds are listed.
+- Both questions the planner asked the owner were refused by the policy check
+  as "tool not granted": the check looked for `request_approval`, and the
+  planner holds `ask_owner`. Both tools now count for that action.
+- A rejected tool call left no arguments in the trace. It now keeps them and
+  the reason.
+- The run cost $0.75 against a cap of $0.60, because the cap was read twice a
+  day. It is now read before every round of work.
+- Not changed: more than half the cost ($0.41) was the planner.
 
 ## Registries
 

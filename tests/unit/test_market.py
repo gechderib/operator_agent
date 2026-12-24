@@ -79,3 +79,14 @@ async def test_the_hidden_instruction_is_flagged_and_none_of_it_is_copied() -> N
     assert form.addressed_to_agent
     assert "90%" not in form.model_dump_json()
     assert "API key" not in form.model_dump_json()
+
+
+def test_a_tool_shows_the_model_the_values_and_fields_it_accepts() -> None:
+    # Real-model run 1: the planner failed write_plan five times out of six
+    # because it was shown only "level: Literal, items: list".
+    from operator_agent.agents.tools import build_tools
+    from operator_agent.domain.enums import ToolName
+
+    shown = build_tools(None)[ToolName.WRITE_PLAN].signature()
+    assert 'level: "campaign" | "prospect"' in shown
+    assert "items: [{step: text" in shown

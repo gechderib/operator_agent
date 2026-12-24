@@ -129,7 +129,13 @@ class Executor:
         async with unit_of_work(self._sessions) as db:
             env = await self._env(db, state)
             assembled = await assemble(env)
-            how = protocol.instructions(self._granted(env), env.agent.model.max_turns)
+            kinds = sorted(
+                trigger.removeprefix("task:")
+                for agent in self._registries.agents.values()
+                for trigger in agent.triggers
+                if trigger.startswith("task:")
+            )
+            how = protocol.instructions(self._granted(env), env.agent.model.max_turns, kinds)
             self._trace(
                 db,
                 env,
@@ -221,8 +227,8 @@ class Executor:
                 db,
                 env,
                 "tool",
-                action={"tool": tool.name.value, "ok": False},
-                reason="Bad arguments.",
+                action={"tool": tool.name.value, "ok": False, "args": _short(step.args)},
+                reason=f"Bad arguments. {problems}"[:500],
             )
             return f"The arguments are not valid. {problems}"
         try:

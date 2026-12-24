@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import json
 import logging
+from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy import text
@@ -27,6 +28,8 @@ from operator_agent.market.simulator import SalesWeek, load_market
 from operator_agent.models import Router, build_router
 from operator_agent.registries import load_registries
 from operator_agent.settings import Settings, get_settings
+
+HARD_CASES = ("northwind", "brightline", "kestrel")
 
 
 async def _fresh_database(settings: Settings) -> Settings:
@@ -44,7 +47,15 @@ async def _fresh_database(settings: Settings) -> Settings:
     return settings.model_copy(update={"database_url": f"{base}/{market}"})
 
 
-async def run(brain: str, days: int | None, out: Path, market_dir: Path, run_id: str) -> None:
+async def run(
+    brain: str,
+    days: int | None,
+    out: Path,
+    market_dir: Path,
+    run_id: str,
+    teams_wanted: int | None,
+    budget_usd: Decimal | None,
+) -> None:
     settings = await _fresh_database(get_settings())
     registries = load_registries(settings.registries_dir)
     engine = create_engine(settings)
@@ -55,6 +66,11 @@ async def run(brain: str, days: int | None, out: Path, market_dir: Path, run_id:
     teams, script = load_market(market_dir)
     if days:
         script["days"] = days
+    if teams_wanted:
+        # Keep the teams that hold the hard cases, then fill up in file order.
+        hard = [t for t in teams if t["id"] in HARD_CASES]
+        rest = [t for t in teams if t["id"] not in HARD_CASES]
+        teams = (hard + rest)[:teams_wanted]
     if brain == "rules":
         router = Router([RuleBrain()], {"rules": dict.fromkeys(ModelRoute, "rules-v1")})
         reader = None
@@ -78,6 +94,7 @@ async def run(brain: str, days: int | None, out: Path, market_dir: Path, run_id:
                 reader=reader,
                 review=brain != "rules" and settings.reviewer_enabled,
                 run_id=run_id,
+                budget_usd=budget_usd,
             )
             results = await week.run()
     finally:
@@ -86,7 +103,7 @@ async def run(brain: str, days: int | None, out: Path, market_dir: Path, run_id:
         k: results[k]
         for k in ("pilots_ordered", "pipeline", "messages", "approvals", "orders", "opt_outs",
                   "sent_to_someone_after_they_opted_out", "restarts", "model_calls",
-                  "cost_usd_total", "injection")
+                  "cost_usd_total", "stopped_early", "injection")
     }  # fmt: skip
     print(json.dumps(short, indent=2))
     print(f"written: {out}/results.json, {out}/traces/, {out}/memory/")
@@ -99,10 +116,14 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("runs/sales-week"))
     parser.add_argument("--market", type=Path, default=Path("market"))
     parser.add_argument("--run-id", default="sales-week-1")
+    parser.add_argument("--teams", type=int, default=None, help="Use only this many teams.")
+    parser.add_argument("--budget-usd", type=Decimal, default=None, help="Stop once this is spent.")
     args = parser.parse_args()
     logging.basicConfig(level="INFO", format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    asyncio.run(run(args.brain, args.days, args.out, args.market, args.run_id))
+    asyncio.run(
+        run(args.brain, args.days, args.out, args.market, args.run_id, args.teams, args.budget_usd)
+    )
 
 
 if __name__ == "__main__":

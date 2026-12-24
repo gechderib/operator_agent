@@ -30,8 +30,10 @@ class Step:
     problem: str | None = None  # the answer could not be read as a step
 
 
-def instructions(tools: list[Tool], max_turns: int) -> str:
+def instructions(tools: list[Tool], max_turns: int, task_kinds: list[str] | None = None) -> str:
     listed = "\n".join(f"- {tool.signature()}" for tool in tools)
+    if task_kinds and any(tool.name.value == "create_task" for tool in tools):
+        listed += "\nThe only kinds create_task accepts: " + ", ".join(task_kinds) + "."
     return (
         "## HOW YOU ACT\n"
         "You act only by answering with ONE JSON object and nothing else, no prose around it.\n"

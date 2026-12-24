@@ -108,7 +108,10 @@ class SalesWeek:
         reader: Reader | None = None,
         review: bool = False,
         run_id: str = "sales-week-1",
+        budget_usd: Decimal | None = None,
     ) -> None:
+        self._budget = budget_usd
+        self._stopped_early: str | None = None
         self._settings = settings
         self._registries = registries
         self._sessions = sessions
@@ -203,6 +206,8 @@ class SalesWeek:
             if day == persona.RETURNS_ON_DAY:
                 self._the_silent_return(day)
             for hour in SLOTS:
+                if self._stopped_early:
+                    break
                 now = self._at(day, hour)
                 await self._deliver("tick", {}, now)
                 while self._due and self._due[0][0] <= now:
@@ -210,6 +215,9 @@ class SalesWeek:
                     await self._deliver(kind, payload, now)
                 await self._settle(crash=restart_today and hour == SLOTS[0])
                 self._observe(now, day)
+            if self._stopped_early:
+                days = day + 1
+                break
             if (day + 1) % 7 == 0:
                 await self._snapshot_memory((day + 1) // 7)
             log.info("day %d done: %d mails out so far", day + 1, len(self._world.mail.calls))  # type: ignore[attr-defined]
@@ -226,6 +234,13 @@ class SalesWeek:
         await self._export_outbox()
         (self._out / "results.json").write_text(json.dumps(results, indent=2, default=str))
         return results
+
+    async def _spent(self) -> Decimal:
+        async with unit_of_work(self._sessions) as db:
+            total = await db.scalar(
+                select(func.sum(TraceStep.cost_usd)).where(TraceStep.step == "model")
+            )
+        return Decimal(total or 0)
 
     def _at(self, day: int, hour: int) -> datetime:
         return self._start.replace(hour=0, minute=0) + timedelta(days=day, hours=hour)
@@ -286,6 +301,11 @@ class SalesWeek:
     async def _settle(self, *, crash: bool = False) -> None:
         """Let the system work until it has nothing more to do this round."""
         for round_ in range(40):
+            if self._budget is not None and (spent := await self._spent()) >= self._budget:
+                # A cap on what a run may cost. Work stops here, mid-day if need be.
+                self._stopped_early = f"${spent} spent, the cap is ${self._budget}."
+                log.warning("stopping early. %s", self._stopped_early)
+                return
             cycle = await self._worker.cycle()
             if crash and round_ == 0:
                 await self._crash_and_restart()
@@ -585,6 +605,7 @@ class SalesWeek:
             results = {
                 "run_id": self._run_id,
                 "days": days,
+                "stopped_early": self._stopped_early,
                 "teams": len(self._teams),
                 "people": len(self._people),
                 "goal": self._script["goal"],
