@@ -65,10 +65,13 @@ class Goal(Incoming):
 
 
 class WorldAccess(Incoming):
-    mcp_url: str = Field(min_length=1)
+    """Where the run's world is and how to reach it. Every part may be absent:
+    Sim Hours' contract check opens a session with no token at all."""
+
+    mcp_url: str | None = None
     # A secret. Kept out of every log, trace and agent context.
-    operator_token: str = Field(min_length=1, repr=False)
-    expires_at: AwareDatetime
+    operator_token: str | None = Field(default=None, repr=False)
+    expires_at: AwareDatetime | None = None
 
 
 class StartSession(Incoming):
@@ -77,7 +80,7 @@ class StartSession(Incoming):
     # Free text or a structure: the contract does not fix its form.
     brief: Any
     goal: Goal
-    world: WorldAccess
+    world: WorldAccess = Field(default_factory=WorldAccess)
     virtual_now: AwareDatetime
     owner_brief_id: str | None = Field(default=None, max_length=200)
     products: list[Any] | None = None

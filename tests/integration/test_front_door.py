@@ -127,23 +127,36 @@ async def test_a_repeated_start_returns_the_first_answer_and_opens_nothing(
     assert run is not None and run.client_name == "Harness Studio"
 
 
-async def test_an_expired_token_is_refused_and_the_refusal_is_repeated(
+async def test_a_start_is_never_refused_over_the_token(
     door: FrontDoor, session: AsyncSession
 ) -> None:
-    expired = start(
+    # What Sim Hours' contract check sends: no token, and times in the virtual past.
+    check = StartSession.model_validate(
+        {
+            "run_id": "check-run_id",
+            "client_name": "check-client_name",
+            "brief": "check-brief",
+            "goal": {"text": "check-text", "measure": "check-measure"},
+            "world": {"mcp_url": "check-mcp_url", "expires_at": "2026-01-05T08:00:00+00:00"},
+            "virtual_now": "2026-01-05T08:00:00+00:00",
+        }
+    )
+    first = await door.start_session(check)
+    assert first.accepted is True and "No world address or token" in (first.message or "")
+    assert await door.start_session(check) == first
+    assert (await door.status()).state == "idle"
+
+    # A token whose expiry lies in the past of this machine's clock is accepted
+    # too: refusing would end the run, and a run's times are virtual.
+    old = start(
+        "run-2",
         world={
             "mcp_url": "https://world.example/mcp",
             "operator_token": TOKEN,
-            "expires_at": datetime.now(UTC) - timedelta(minutes=1),
-        }
+            "expires_at": datetime.now(UTC) - timedelta(days=300),
+        },
     )
-    first = await door.start_session(expired)
-    assert first.accepted is False and "expired" in (first.message or "")
-    # A later repeat with a good token still gets the first answer.
-    assert await door.start_session(start()) == first
-    assert (await door.status()).state == "stopped"
-    assert (await door.deliver(event("e1"))).status == "ignored"
-    assert await count(session, InboundEvent) == 0
+    assert (await door.start_session(old)).accepted is True
 
 
 async def test_a_new_run_ends_the_one_left_open_and_withdraws_its_unsent_actions(

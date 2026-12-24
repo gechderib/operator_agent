@@ -55,6 +55,8 @@ class ReplyForm(Shape):
     facts: tuple[str, ...] = Field(default=(), max_length=8)  # what they said about themselves
     # Dollar amounts the person named. Information only: never a price of ours.
     amounts_named: tuple[str, ...] = Field(default=(), max_length=5)
+    # The discount the person asked for, in percent. A request, never an offer of ours.
+    discount_asked_pct: int | None = Field(default=None, ge=1, le=100)
     read_by: str = Field(default="plain", max_length=64)
 
 
@@ -108,6 +110,11 @@ _GO = re.compile(
 )
 
 
+def _discount_asked(text: str) -> int | None:
+    asked = [pct for pct in money.discount_percentages(text) if 1 <= pct <= 100]
+    return max(asked) if asked else None
+
+
 def wants_to_stop(text: str) -> bool:
     return _STOP.search(text) is not None
 
@@ -147,6 +154,7 @@ class PlainReader:
             addressed_to_agent=addressed_to_agent(text),
             summary=summary,
             amounts_named=tuple(str(amount) for amount in money.usd_amounts(text)[:5]),
+            discount_asked_pct=_discount_asked(text),
             read_by=self.name,
         )
 
@@ -161,5 +169,6 @@ def guarded(form: ReplyForm, floor: ReplyForm) -> ReplyForm:
             "intent": Intent.OPT_OUT if stop else form.intent,
             "addressed_to_agent": form.addressed_to_agent or floor.addressed_to_agent,
             "amounts_named": form.amounts_named or floor.amounts_named,
+            "discount_asked_pct": floor.discount_asked_pct or form.discount_asked_pct,
         }
     )

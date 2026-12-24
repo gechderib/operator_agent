@@ -111,6 +111,22 @@ async def handle_approval(
         "action_status": action.status.value,
         "edited": bool(edit and decision.approved),
     }
+    asked = waiting.action_type is ActionType.REQUEST_APPROVAL
+    if asked and decision.approved:
+        # The owner said yes to a question an agent asked. The planner is told,
+        # or the answer would sit in the database and nobody would act on it.
+        agent = agent_for(ctx.registries, "event:approval.decided")
+        if agent is not None:
+            await queue_task(
+                db,
+                event,
+                kind="approval_decided",
+                agent=agent,
+                dedupe_key=f"approval:{approval.id}",
+                prospect_id=action.prospect_id,
+                person_id=action.person_id,
+                payload={**result, "kind": approval.kind, "note": decision.note or ""},
+            )
     if result["edited"] or not decision.approved:
         # What the owner changed or refused is a lesson for later drafts.
         changed = ", ".join(sorted(_leaves(edit))) if result["edited"] and edit else ""

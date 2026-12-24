@@ -12,7 +12,6 @@ run twice.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 
 from sqlalchemy import func, select, update
@@ -150,10 +149,14 @@ class FrontDoor:
         )
 
     def _judge_start(self, request: StartSession) -> StartAnswer:
-        if request.world.expires_at <= datetime.now(UTC):
+        """A run is accepted whenever it can be saved. Refusing ends the run at
+        once, so nothing uncertain is a reason to refuse: the token's expiry is
+        not compared with any clock here (a run's times are virtual, and a
+        token that has really expired shows itself on its first use), and a
+        session without a token is opened and simply cannot reach a world."""
+        if not request.world.mcp_url or not request.world.operator_token:
             return StartAnswer(
-                accepted=False,
-                message="The world token had already expired when the session was opened.",
+                accepted=True, message="Session opened. No world address or token was given."
             )
         return StartAnswer(accepted=True, message="Session opened.")
 

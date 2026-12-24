@@ -580,13 +580,19 @@ async def test_the_planner_is_woken_once_a_day_and_only_if_a_team_waits(
     assert await wake_the_planner(session, REGISTRIES, OWNER, DAY0 + timedelta(hours=5)) is False
     await session.commit()
     (task,) = list(await session.scalars(select(Task)))
-    assert (task.agent, task.payload) == ("lead", {"waiting_for_a_decision": 2})
+    assert (task.agent, task.payload["waiting_for_a_decision"]) == ("lead", 2)
+
+    # The same teams in the same states the next day: it has seen this, so it is
+    # not asked again. A week later it is.
+    assert await wake_the_planner(session, REGISTRIES, OWNER, DAY0 + timedelta(days=1)) is False
+    assert await wake_the_planner(session, REGISTRIES, OWNER, DAY0 + timedelta(days=8)) is True
+    await session.commit()
 
     # Next day every team has a next step scheduled: nothing to decide, no model call.
     for entry in market["entries"]:
         entry.next_action, entry.next_due_at = "draft_followup", DAY0 + timedelta(days=3)
     await session.commit()
-    assert await wake_the_planner(session, REGISTRIES, OWNER, DAY0 + timedelta(days=1)) is False
+    assert await wake_the_planner(session, REGISTRIES, OWNER, DAY0 + timedelta(days=9)) is False
 
 
 # --- the two models that do not act ---------------------------------------------------
@@ -651,7 +657,9 @@ async def test_steps_are_saved_in_postgres_in_a_schema_of_their_own(
     task = await queue(session, market, "draft_first", "outreach")
     model = ScriptedModel([done("Nothing to write.")])
     router = Router([model], {"scripted": dict.fromkeys(ModelRoute, "test-model")})
-    async with open_checkpointer(Settings(checkpoints="postgres")) as checkpointer:
+    address = session.bind.engine.url.render_as_string(hide_password=False)  # type: ignore[union-attr]
+    settings = Settings(checkpoints="postgres", database_url=address)
+    async with open_checkpointer(settings) as checkpointer:
         executor = Executor(
             sessions=sessions,
             registries=REGISTRIES,

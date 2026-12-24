@@ -22,11 +22,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from operator_agent.db import unit_of_work
@@ -38,6 +40,7 @@ from operator_agent.db.tables import (
     Person,
     PipelineEntry,
     Prospect,
+    Task,
 )
 from operator_agent.domain.enums import (
     ActionType,
@@ -47,6 +50,7 @@ from operator_agent.domain.enums import (
     OrderStatus,
     OutboxStatus,
     PipelineState,
+    TaskStatus,
 )
 from operator_agent.domain.shapes import PipelineUpdate, Receipt
 from operator_agent.outbox import control, trace
@@ -61,6 +65,7 @@ from operator_agent.outbox.drafts import (
 )
 from operator_agent.outbox.propose import propose
 from operator_agent.ports import PortRejected, PortUnavailable, World
+from operator_agent.registries import Registries
 
 log = logging.getLogger(__name__)
 
@@ -116,7 +121,9 @@ class Dispatcher:
         mode: Mode,
         timeout_s: float,
         max_attempts: int,
+        registries: Registries | None = None,
     ) -> None:
+        self._registries = registries
         self._sessions = sessions
         self._world = world
         self._mode = mode
@@ -419,6 +426,45 @@ class Dispatcher:
                 product_id=action.product_id,
             )
 
+    async def _ask_for_another_time(
+        self, db: AsyncSession, action: OutboxAction, draft: CallDraft, now: datetime
+    ) -> None:
+        """The calendar refused the time. Choosing another is a judgement, so
+        it goes back to the agent that books calls, once per refused action."""
+        agent = next(
+            (
+                agent_id
+                for agent_id, entry in sorted(
+                    (self._registries.agents if self._registries else {}).items()
+                )
+                if "task:rebook_call" in entry.triggers
+            ),
+            None,
+        )
+        if agent is None:
+            return
+        await db.execute(
+            insert(Task)
+            .values(
+                id=uuid.uuid4(),
+                owner_id=action.owner_id,
+                kind="rebook_call",
+                agent=agent,
+                prospect_id=action.prospect_id,
+                person_id=action.person_id,
+                trigger=f"outbox:slot_taken:{action.id}",
+                dedupe_key=f"rebook-call:{action.id}",
+                payload={
+                    "taken": draft.call.starts_at.isoformat(),
+                    "note": "The calendar refused this time: it is taken. Propose another.",
+                },
+                status=TaskStatus.QUEUED,
+                due_at=now,
+                attempts=0,
+            )
+            .on_conflict_do_nothing(index_elements=[Task.owner_id, Task.dedupe_key])
+        )
+
     async def _record_failure(
         self,
         db: AsyncSession,
@@ -441,6 +487,8 @@ class Dispatcher:
                 )
                 .values(status=BookingStatus.FAILED, status_at=now)
             )
+            if rejected is not None and rejected.code == "slot_taken":
+                await self._ask_for_another_time(db, action, draft, now)
         elif (
             isinstance(draft, MailDraft)
             and rejected is not None

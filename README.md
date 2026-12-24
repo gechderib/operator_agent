@@ -320,6 +320,61 @@ runs beside it, so a model call that takes seconds never holds up an event or a 
 run again after a crash, so the loop keeps no state of its own. In `simhours` mode the world
 adapters are not written yet, so events are handled and actions are checked, and nothing is sent.
 
+## The sales week
+
+`market/` holds a simulated market: 30 teams and 35 people in `teams.yaml`
+(written by `build_market.py`; every address ends in `.example`), and the
+owner's part in `owner_script.yaml` (how they decide, a price change, a pause,
+the faults and the restarts).
+
+`python -m operator_agent.market` plays four virtual weeks of that market
+against the system. It stands where Sim Hours stands: it reaches the system
+only through the five tools of the front door, and it learns what the system
+did only from the sandbox services. Along the way mail fails, every fifth
+event is delivered twice, and the process is killed and started again twice.
+
+    uv run python -m operator_agent.market --brain rules --out runs/<name>
+    uv run python -m operator_agent.market --brain models --out runs/<name>
+
+`--brain rules` uses a fixed-rule stand-in for the model (`market/brain.py`):
+no model call, no cost, about 30 seconds. It shows that the plumbing holds; it
+says nothing about how well a model sells. `--brain models` uses the models
+set in `.env` and costs money. Both run in a database of their own (the
+configured name with `_market` added), rebuilt at each start.
+
+A run writes `results.json` (the figures), `traces/sales-week.jsonl` (every
+step), `outbox.jsonl` (every proposed action, the policy verdict and what
+became of it) and `memory/week-N.json` (memory at the end of each week).
+
+| Run | Brain | What it is |
+|---|---|---|
+| `runs/rules-1` | rules | First run. Three hard cases were never reached and three calls were dropped; see below. |
+| `runs/rules-2` | rules | After the fixes. |
+| `runs/rules-3` | rules | After the second round of fixes: an action was on its way out when the process was killed, and it was recovered and sent once. |
+
+What run 1 showed and what changed before run 2:
+
+- Three calls were refused because the time was taken, and nothing followed.
+  A refused time now becomes a `rebook_call` task for the conversation agent
+  (entry version 4). Run 2: one refusal, one new time proposed and booked.
+- The people with the hidden instruction, the 40% discount and the question
+  we cannot answer were never written to, so they never replied. In run 2
+  they answer a message a colleague received.
+- A discount request was read as a plain price question. The reply form now
+  carries `discount_asked_pct`, worked out by code.
+- The owner's price change came after the last price question. It now comes
+  on day 4, so run 2 has quotes on both sides of it.
+
+What changed before run 3:
+
+- The kill now lands while an action is on its way out. Run 3: one action in
+  flight, one recovered, and the mail count is the same 88 as in run 2.
+- The planner is not woken again for the same waiting teams in the same
+  states until a week has passed (43 planner runs in run 2, 36 in run 3).
+- A tool step in the traces now carries the arguments the agent gave.
+- An owner's yes to a question an agent asked now reaches the planner. Before,
+  only a refusal or an edit did.
+
 ## Registries
 
 ```bash
@@ -363,7 +418,8 @@ run `render`. To add a product, an owner or an agent: add a file. No code change
 | 4 | The road out: policy check, outbox, approvals, dispatcher, kill switch | Done |
 | 5 | The road in: intake, reply reader, owner changes, the loop behind the door | Done |
 | 6 | Executor on LangGraph with checkpoints, context assembly, model router, tools, the five agents, reader and reviewer | Done, tested with a scripted model |
-| 7 | Sim Hours adapters, own market simulator, evals, documents | Not started |
+| 7 | Own market and sales week | Done without models; a run on real models is still to do |
+| 8 | Sim Hours adapters, evals, documents | Not started |
 
 ## Credits
 

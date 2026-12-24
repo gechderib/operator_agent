@@ -16,7 +16,7 @@ from operator_agent.db.tables import InboundEvent, Person, PipelineEntry, Prospe
 from operator_agent.domain.enums import MemoryScope, PipelineState
 from operator_agent.intake.optout import opt_out
 from operator_agent.intake.payloads import InboundMail
-from operator_agent.intake.reader import ReplyForm
+from operator_agent.intake.reader import Intent, ReplyForm
 from operator_agent.intake.steps import Ctx, agent_for, later, queue_task, remember
 
 _BEFORE_A_REPLY = (PipelineState.NEW, PipelineState.RESEARCHED, PipelineState.CONTACTED)
@@ -91,6 +91,23 @@ async def handle_mail(
             state_changed_at=event.virtual_at,
         )
     )
+    if form.intent is Intent.DECLINED:
+        # A plain no closes the team for the planner. The one polite answer still goes.
+        await db.execute(
+            update(PipelineEntry)
+            .where(
+                PipelineEntry.owner_id == event.owner_id,
+                PipelineEntry.prospect_id == person.prospect_id,
+                PipelineEntry.state.not_in((PipelineState.OPTED_OUT, PipelineState.PILOT_ORDERED)),
+            )
+            .values(
+                state=PipelineState.DECLINED,
+                reason="They said no.",
+                state_changed_at=event.virtual_at,
+                next_action=None,
+                next_due_at=None,
+            )
+        )
     agent = agent_for(ctx.registries, "task:reply")
     if agent is None:
         return {**result, "outcome": "no_agent", "note": "No agent takes task:reply."}
@@ -110,4 +127,19 @@ async def handle_mail(
             "event": str(event.id),
         },
     )
+    if form.intent is Intent.WANTS_PILOT:
+        # They said yes. The order is prepared at once; it still waits for the owner.
+        orderer = agent_for(ctx.registries, "task:prepare_order")
+        if orderer is not None:
+            await queue_task(
+                db,
+                event,
+                kind="prepare_order",
+                agent=orderer,
+                dedupe_key=f"prepare-order:{person.prospect_id}",
+                prospect_id=person.prospect_id,
+                person_id=person.id,
+                payload={"event": str(event.id)},
+            )
+            result["order_task"] = orderer
     return {**result, "outcome": "queued" if queued else "already_queued", "agent": agent}

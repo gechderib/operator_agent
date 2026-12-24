@@ -34,6 +34,7 @@ from operator_agent.db.tables import (
     PipelineEntry,
     Plan,
     Prospect,
+    Task,
     WorkspaceFile,
 )
 from operator_agent.domain.enums import (
@@ -46,6 +47,7 @@ from operator_agent.domain.enums import (
     PipelineState,
     PlanScope,
     PlanStatus,
+    TaskStatus,
 )
 from operator_agent.registries.agent import ContextPart
 
@@ -231,22 +233,45 @@ async def _pipeline_summary(env: Env) -> str:
             select(Prospect, PipelineEntry)
             .join(PipelineEntry, PipelineEntry.prospect_id == Prospect.id)
             .where(Prospect.owner_id == env.owner_id)
-            .order_by(PipelineEntry.state_changed_at.desc())
+            .order_by(PipelineEntry.state_changed_at.desc(), Prospect.external_ref)
             .limit(60)
         )
     ).all()
     if not rows:
         return "No prospects yet."
-    lines = []
+    in_hand: dict[Any, str] = {}
+    for prospect_id, kind in (
+        await env.db.execute(
+            select(Task.prospect_id, Task.kind).where(
+                Task.owner_id == env.owner_id,
+                Task.status.in_((TaskStatus.QUEUED, TaskStatus.CLAIMED)),
+                Task.prospect_id.is_not(None),
+            )
+        )
+    ).all():
+        in_hand[prospect_id] = kind
+    waiting, busy = [], []
     for prospect, entry in rows:
-        due = (
-            f", next {entry.next_action} due {_day(entry.next_due_at)}" if entry.next_action else ""
-        )
-        lines.append(
+        line = (
             f"- {prospect.external_ref} ({prospect.name}): {entry.state.value} since "
-            f"{_day(entry.state_changed_at)}{due}. {entry.reason}"[:300]
+            f"{_day(entry.state_changed_at)}. {entry.reason}"[:260]
         )
-    return "\n".join(lines)
+        if prospect.id in in_hand:
+            busy.append(f"{line} [task {in_hand[prospect.id]} is open]")
+        elif entry.next_action:
+            busy.append(f"{line} [{entry.next_action} due {_day(entry.next_due_at)}]")
+        elif entry.state in (
+            PipelineState.DECLINED,
+            PipelineState.OPTED_OUT,
+            PipelineState.PILOT_ORDERED,
+        ):
+            busy.append(f"{line} [settled]")
+        else:
+            waiting.append(line)
+    # The ones that need a decision come first, so they survive any shortening.
+    return "\n".join(
+        ["Waiting for a decision:", *(waiting or ["- none"]), "Already in hand:", *busy]
+    )
 
 
 async def _plan(env: Env) -> str:

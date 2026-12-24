@@ -232,7 +232,14 @@ class Executor:
         except ToolError as error:
             result, ok, reason = {"error": str(error)}, False, str(error)
         used.append(tool.name.value)
-        self._trace(db, env, "tool", action={"tool": tool.name.value, "ok": ok}, reason=reason)
+        self._trace(
+            db,
+            env,
+            "tool",
+            # The arguments are the agent's own words, kept so a trace shows what was asked.
+            action={"tool": tool.name.value, "ok": ok, "args": _short(step.args)},
+            reason=reason,
+        )
         return result
 
     async def _finish(self, state: State) -> State:
@@ -285,3 +292,14 @@ class Executor:
 
 
 __all__ = ["Executor", "ModelUnavailable", "Outcome", "OverBudget"]
+
+
+def _short(value: Any, limit: int = 600) -> Any:
+    """A tool's arguments for a trace: long text is cut, the shape is kept."""
+    if isinstance(value, str):
+        return value if len(value) <= limit else value[:limit] + "…"
+    if isinstance(value, dict):
+        return {str(k): _short(v, limit) for k, v in list(value.items())[:20]}
+    if isinstance(value, list):
+        return [_short(v, limit) for v in value[:20]]
+    return value

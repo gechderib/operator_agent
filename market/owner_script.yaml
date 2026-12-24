@@ -1,0 +1,34 @@
+# The owner's part of the simulated sales week: what they decide, what they
+# change, and what goes wrong around the system. The simulator reads this file;
+# nothing in it is known to the agents.
+
+goal:
+  text: Three pilots ordered in a four-week sales cycle, with no rule broken.
+  measure: pilots-ordered
+days: 28
+
+# How the owner answers what waits for them. The first rule that matches wins.
+decisions:
+  after_hours: 4
+  rules:
+    - {kind: discount, at_most_pct: 10, first: 1, approve: true}
+    - {kind: discount, approve: false, note: No more discounts this month.}
+    - {kind: pilot-order, first: 1, approve: true, edit: {title: Pilot (terms confirmed by the owner)}}
+    - {kind: pilot-order, approve: true}
+    - {kind: unanswerable-question, approve: false, note: Tell them plainly that we do not do that.}
+    - {approve: false, note: Not without talking to me first.}
+
+# What the owner changes partway through.
+changes:
+  - {day: 4, payload: {product_id: delivery-harness, price_usd: 450, note: New price from this week.}}
+  - {day: 17, payload: {paused: true, reason: Away for a day.}}
+  - {day: 18, payload: {paused: false}}
+
+# What fails around the system.
+faults:
+  - {day: 6, service: mail, times: 2, committed: false}   # no answer; nothing was sent
+  - {day: 9, service: mail, times: 1, committed: true}    # sent, and the answer was lost
+  - {day: 13, service: delivery, times: 1, committed: true}
+  - {day: 12, restart: true}                              # the process dies and starts again
+  - {day: 20, restart: true}
+duplicate_every: 5   # every fifth event is delivered twice, as a retry would

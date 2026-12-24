@@ -89,6 +89,7 @@ class Worker:
                 mode=mode,
                 timeout_s=port_timeout_s,
                 max_attempts=port_max_attempts,
+                registries=registries,
             )
             if world is not None
             else None
