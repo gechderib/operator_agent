@@ -196,6 +196,7 @@ class ToolName(StrEnum):
     WRITE_FORECAST = "write_forecast"
     CREATE_TASK = "create_task"
     CREATE_TASKS = "create_tasks"
+    HAND_TO_OWNER = "hand_to_owner"
     PROPOSE_MAIL = "propose_mail"
     PROPOSE_CALL = "propose_call"
     PROPOSE_ORDER = "propose_order"

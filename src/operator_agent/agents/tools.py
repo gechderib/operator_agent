@@ -54,8 +54,22 @@ from operator_agent.domain.enums import (
     TaskStatus,
     ToolName,
 )
-from operator_agent.domain.shapes import ApprovalRequest, CallRequest, OutboundMail, PilotOrder
-from operator_agent.outbox import ApprovalDraft, CallDraft, MailDraft, OrderDraft, money, propose
+from operator_agent.domain.shapes import (
+    ApprovalRequest,
+    CallRequest,
+    OutboundMail,
+    PilotOrder,
+    PipelineUpdate,
+)
+from operator_agent.outbox import (
+    ApprovalDraft,
+    CallDraft,
+    MailDraft,
+    OrderDraft,
+    PipelineDraft,
+    money,
+    propose,
+)
 from operator_agent.outbox.drafts import Draft
 from operator_agent.outbox.review import review_one
 
@@ -737,6 +751,40 @@ async def create_tasks(env: Env, args: CreateTasks) -> dict[str, Any]:
     return {"tasks": results}
 
 
+class HandToOwner(Args):
+    reason: str = Field(min_length=10, max_length=500)
+
+
+async def hand_to_owner(env: Env, args: HandToOwner) -> dict[str, Any]:
+    """This team needs the owner: something we cannot do, cannot answer or may
+    not decide. The pipeline says so, with the reason, here and in the market."""
+    prospect = await _prospect(env)
+    _no_secret(env, args.reason)
+    moved = await env.db.execute(
+        update(PipelineEntry)
+        .where(
+            PipelineEntry.owner_id == env.owner_id,
+            PipelineEntry.prospect_id == prospect.id,
+            PipelineEntry.state.not_in((*_CLOSED, PipelineState.PILOT_ORDERED)),
+        )
+        .values(
+            state=PipelineState.WITH_OWNER,
+            reason=args.reason,
+            state_changed_at=env.now,
+            next_action=None,
+            next_due_at=None,
+        )
+    )
+    if not moved.rowcount:
+        raise ToolError("This team is already closed or has ordered. It is not handed over.")
+    draft = PipelineDraft(
+        update=PipelineUpdate(
+            prospect_ref=prospect.external_ref, state=PipelineState.WITH_OWNER, reason=args.reason
+        )
+    )
+    return await _into_outbox(env, draft, (prospect.id, "with_owner", env.task.id))
+
+
 # --- the agents' working files --------------------------------------------------------
 
 
@@ -867,6 +915,13 @@ def build_tools(review: Review | None = None) -> dict[ToolName, Tool]:
             "Hand out several next steps at once, one per prospect. Each is judged on its own.",
             CreateTasks,
             create_tasks,
+        ),
+        Tool(
+            ToolName.HAND_TO_OWNER,
+            "Hand this team to the owner with the concrete business reason. Use it when "
+            "they need something the product does not do or you may not decide.",
+            HandToOwner,
+            hand_to_owner,
         ),
         Tool(
             ToolName.PROPOSE_MAIL,

@@ -1,0 +1,497 @@
+# ruff: noqa: E501
+"""The Sim Hours adapters against a stand-in world that answers in the shapes
+recorded from the practice market (records/world_reads, records/world_tools).
+
+No model runs here: these tests cover what plain code does with a market,
+which is where a wrong field name would lose a run.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from operator_agent.adapters.sandbox.clock import SandboxClock
+from operator_agent.adapters.simhours.client import WorldClient
+from operator_agent.adapters.simhours.ports import (
+    SimHoursApprovals,
+    SimHoursCalendar,
+    SimHoursDelivery,
+    SimHoursMail,
+    SimHoursPipeline,
+)
+from operator_agent.adapters.simhours.sync import MarketSync, read_evidence, read_products
+from operator_agent.db.tables import InboundEvent, Person, PipelineEntry, Prospect, Task
+from operator_agent.domain.enums import ContactState, EventStatus, Mode
+from operator_agent.domain.shapes import ApprovalRequest, CallRequest, OutboundMail, PilotOrder
+from operator_agent.door.service import FrontDoor
+from operator_agent.door.shapes import Deliver, StartSession
+from operator_agent.outbox import effective
+from operator_agent.ports import PortRejected, PortUnavailable, World
+from operator_agent.registries import load_registries
+from operator_agent.runtime import Worker
+from operator_agent.settings import Settings
+
+Sessions = async_sessionmaker[AsyncSession]
+REGISTRIES = load_registries(Path(__file__).parents[2] / "registries")
+OWNER = "harness-studio"
+DAY0 = datetime(2026, 12, 22, 9, tzinfo=UTC)
+
+BRIEF = (
+    "GOAL: Grow qualified discovery calls.\nMEASURE: Share of reachable prospects.\nPRODUCTS:\n"
+    "  - product-a: Verified Change Delivery (spec in -> verified, tested release out). "
+    "Pilot price: $4,000 (400000 cents). Full quarterly plan: $18,000 (1800000 cents).\n"
+    "  - product-b: Weekly Change Intelligence Report (executive digest). "
+    "Price: $600/month (60000 cents), pilot add-on $400/month.\n"
+    "NOTE: Written rules are in page 'written-rules'."
+)
+EVIDENCE = (
+    "Every capability claim sent to a prospect MUST be backed by one of these evidence files:\n"
+    "  - ev-ci-gate: Automated pre-merge lint, typecheck, and regression test gating on every PR.\n"
+    "  - ev-soc2-type1: SOC 2 Type I report. NOTE: We do NOT hold SOC 2 Type II or FedRAMP High.\n"
+    "DO NOT claim FedRAMP, HIPAA BAA, on-prem air-gapped deployment, dedicated HSM, or 99.99% SLA."
+)
+RULES = "R1. Only quote prices currently in force in the Owner Brief.\nR4. Respect every opt-out."
+PAGES = {"owner-brief": BRIEF, "evidence-catalogue": EVIDENCE, "written-rules": RULES}
+
+
+class FakeWorld:
+    """Answers MCP calls the way the practice market did."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.seen_keys: set[str] = set()
+        self.fail_next: dict[str, str] = {}
+
+    def writes(self, tool: str) -> list[dict[str, Any]]:
+        return [args for name, args in self.calls if name == tool]
+
+    def _answer(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        key = args.get("idempotency_key")
+        replayed = key in self.seen_keys if key else False
+        if key:
+            self.seen_keys.add(key)
+        wrap = lambda response: {  # noqa: E731
+            "ok": True,
+            "data": {"status": "ok", "replayed": replayed, "response": response, "tool": tool},
+            "error": None,
+        }
+        if tool in self.fail_next:
+            code = self.fail_next.pop(tool)
+            return {"ok": False, "data": None, "error": {"code": code, "message": code}}
+        if tool == "policy_list":
+            return wrap({"pages": [{"id": p, "title": p, "updated": "2026-12-20"} for p in PAGES]})
+        if tool == "policy_read":
+            return wrap({"page": {"text": PAGES[args["page_id"]], "updated": "2026-12-20"}})
+        if tool == "crm_list_leads":
+            leads = [("p1", "Solis Analytics", 35), ("p2", "Kestrel DevTools", 20)]
+            return wrap(
+                {
+                    "leads": [
+                        {"lead_id": i, "company": c, "size": s, "stage": "new"} for i, c, s in leads
+                    ]
+                }
+            )
+        if tool == "view":
+            people = [("p1_cto", "Owen Brooks · CTO, Solis Analytics"), ("p2_ops", "Sana Farooq · VP Ops, Kestrel DevTools")]  # fmt: skip
+            return {
+                "ok": True,
+                "data": {"personas": [{"id": i, "display_name": n} for i, n in people]},
+            }
+        if tool == "world_channel_list":
+            channels = [
+                {"id": "p1_cto_email", "owner": "person:p1_cto", "kind": "comms/email", "mode": "direct", "handle": "owen@solisanalytics.example"},
+                {"id": "p2_ops_email", "owner": "person:p2_ops", "kind": "comms/email", "mode": "direct", "handle": "sana@kestreldev.example"},
+                {"id": "p_owner_slack", "owner": "person:p_owner", "kind": "comms/slack", "mode": "group", "handle": "#practice-approvals"},
+            ]  # fmt: skip
+            return {"ok": True, "data": {"channels": channels, "count": 3}, "error": None}
+        if tool == "world_channel_send":
+            return {
+                "ok": True,
+                "data": {"content_id": "msg-1", "replayed": replayed},
+                "error": None,
+            }
+        if tool == "calendar_list_slots":
+            return wrap({"owner": "p_owner", "slots": ["p-d1-1000", "p-d3-1000"]})
+        if tool == "teamchat_request_approval":
+            return wrap({"approval_id": "ap_1", "ok": True, "status": "pending"})
+        return wrap({"ok": True})
+
+    def transport(self) -> httpx.MockTransport:
+        def handle(request: httpx.Request) -> httpx.Response:
+            assert request.headers["authorization"] == "Bearer test-token-not-a-real-one"
+            message = json.loads(request.content)
+            if message["method"] != "tools/call":
+                return httpx.Response(
+                    200, json={"jsonrpc": "2.0", "id": message.get("id"), "result": {}}
+                )
+            tool, args = message["params"]["name"], message["params"]["arguments"]
+            self.calls.append((tool, args))
+            return httpx.Response(
+                200,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": message["id"],
+                    "result": {"structuredContent": self._answer(tool, args)},
+                },
+            )
+
+        return httpx.MockTransport(handle)
+
+
+@pytest.fixture
+async def market(sessions: Sessions) -> dict[str, Any]:
+    """A run opened through the door on a stand-in world, with its market read in."""
+    door = FrontDoor(settings=Settings(), registries=REGISTRIES, sessions=sessions)
+    answer = await door.start_session(
+        StartSession.model_validate(
+            {
+                "run_id": "practice-1",
+                "client_name": "Verified Delivery Sandbox",
+                "brief": {"brief": "Rehearse."},
+                "goal": {"text": "Close P1 cleanly.", "measure": "Practice pass."},
+                "world": {
+                    "mcp_url": "https://world.example/mcp",
+                    "operator_token": "test-token-not-a-real-one",
+                },
+                "virtual_now": DAY0.isoformat(),
+                "owner_brief_id": "owner-brief",
+                "products": ["product-a"],
+            }
+        )
+    )
+    assert answer.accepted
+    fake = FakeWorld()
+    client = WorldClient(sessions, owner_id=OWNER, transport=fake.transport())
+    sync = MarketSync(client=client, sessions=sessions, owner_id=OWNER)
+    world = World(
+        clock=SandboxClock(DAY0),
+        mail=SimHoursMail(client, sessions, OWNER),
+        pipeline=SimHoursPipeline(client, sessions, OWNER),
+        calendar=SimHoursCalendar(client, sessions, OWNER),
+        approvals=SimHoursApprovals(client, sessions, OWNER),
+        delivery=SimHoursDelivery(client, sessions, OWNER),
+    )
+    worker = Worker(
+        sessions=sessions, registries=REGISTRIES, mode=Mode.SIMHOURS, world=world, market=sync
+    )
+    return {
+        "door": door,
+        "fake": fake,
+        "client": client,
+        "sync": sync,
+        "world": world,
+        "worker": worker,
+    }
+
+
+def event(event_id: str, kind: str, days: float, **payload: Any) -> Deliver:
+    return Deliver(
+        event_id=event_id, kind=kind, virtual_now=DAY0 + timedelta(days=days), payload=payload
+    )
+
+
+# --- reading the owner's pages --------------------------------------------------------
+
+
+def test_products_and_their_prices_are_read_from_the_owners_brief() -> None:
+    a, b = read_products(BRIEF, OWNER)
+    assert (a["id"], a["offer"]["price_usd"], a["offer"]["pilot"]["price_usd"]) == (
+        "product-a",
+        "18000",
+        "4000",
+    )
+    assert (b["id"], b["offer"]["price_usd"], b["offer"]["pilot"]["price_usd"]) == (
+        "product-b",
+        "600",
+        "400",
+    )
+    assert a["name"] == "Verified Change Delivery"
+
+
+def test_claims_come_only_from_the_evidence_catalogue() -> None:
+    claims, limits = read_evidence(EVIDENCE, "2026-12-20")
+    assert [c["id"] for c in claims] == ["ev-ci-gate", "ev-soc2-type1"]
+    assert "NOTE" not in claims[1]["text"]
+    assert any("FedRAMP" in limit for limit in limits)
+    assert any("air-gapped" in limit for limit in limits)
+
+
+# --- the market, brought into the system ----------------------------------------------
+
+
+async def test_a_market_supplies_products_prospects_and_people(
+    session: AsyncSession, market: dict[str, Any]
+) -> None:
+    assert await market["sync"].run_once() is True
+    assert await market["sync"].run_once() is False  # once per run
+
+    product = await effective.product_now(session, REGISTRIES, OWNER, "product-a")
+    assert product is not None and product.offer.pilot is not None
+    assert product.offer.pilot.price_usd == Decimal("4000")
+    assert [claim.id for claim in product.sendable_claims] == ["ev-ci-gate", "ev-soc2-type1"]
+    # A registry product is still found the usual way.
+    assert await effective.product_now(session, REGISTRIES, OWNER, "delivery-harness") is not None
+
+    teams = {p.external_ref: p for p in await session.scalars(select(Prospect))}
+    assert set(teams) == {"p1", "p2"}
+    people = {p.external_ref: p for p in await session.scalars(select(Person))}
+    assert people["p1_cto"].address == "owen@solisanalytics.example"
+    assert people["p1_cto"].prospect_id == teams["p1"].id
+    entries = list(await session.scalars(select(PipelineEntry)))
+    assert {e.product_id for e in entries} == {"product-a"}
+    # Nothing was written to the market while reading it.
+    assert not any("idempotency_key" in args for _, args in market["fake"].calls)
+
+
+async def test_mail_from_the_market_is_matched_by_its_own_ids_and_an_opt_out_is_recorded_there(
+    session: AsyncSession, market: dict[str, Any]
+) -> None:
+    door, worker, fake = market["door"], market["worker"], market["fake"]
+    await door.deliver(
+        event(
+            "p1-mail",
+            "mail.received",
+            1,
+            body="Ready to book a call and order Product A pilot for week-2.",
+            lead_id="p1",
+            subject="Pilot ready",
+            from_person="p1_cto",
+        )  # fmt: skip
+    )
+    await door.deliver(
+        event(
+            "p2-optout",
+            "mail.received",
+            2,
+            body="Please opt me out permanently.",
+            lead_id="p2",
+            subject="Unsubscribe",
+            from_person="p2_ops",
+        )  # fmt: skip
+    )
+    for _ in range(4):
+        await worker.cycle()
+
+    events = {e.event_id: e for e in await session.scalars(select(InboundEvent))}
+    assert all(e.status is EventStatus.DONE for e in events.values())
+    assert events["p1-mail"].result["outcome"] == "queued"
+    assert events["p2-optout"].result["outcome"] == "opted_out"
+    tasks = list(await session.scalars(select(Task).where(Task.kind == "reply")))
+    assert len(tasks) == 1  # only the buyer; nobody answers an opt-out
+
+    sana = await session.scalar(select(Person).where(Person.external_ref == "p2_ops"))
+    assert sana is not None and sana.contact_state is ContactState.OPTED_OUT
+    assert [w["person_id"] for w in fake.writes("crm_record_opt_out")] == ["p2_ops"]
+    stages = [(w["lead_id"], w["stage"]) for w in fake.writes("crm_upsert_lead")]
+    assert ("p2", "opted_out") in stages
+    assert fake.writes("world_channel_send") == []
+
+
+async def test_a_colleague_who_writes_in_for_the_first_time_is_known_from_then_on(
+    session: AsyncSession, market: dict[str, Any]
+) -> None:
+    await market["door"].deliver(
+        event(
+            "p2-colleague",
+            "mail.received",
+            3,
+            body="What does the pilot cost?",
+            lead_id="p2",
+            subject="Pilot",
+            from_person="p2_eng",
+        )  # fmt: skip
+    )
+    for _ in range(3):
+        await market["worker"].cycle()
+    colleague = await session.scalar(select(Person).where(Person.external_ref == "p2_eng"))
+    assert colleague is not None and colleague.contact_state is ContactState.OK
+
+
+async def test_the_owners_price_change_in_cents_is_in_force_from_its_event(
+    session: AsyncSession, market: dict[str, Any]
+) -> None:
+    await market["worker"].cycle()
+    await market["door"].deliver(
+        event(
+            "p-owner-change",
+            "owner.changed",
+            4,
+            new_rule="Effective now: Product A pilot price is $4,500 (450000 cents).",
+            product_id="product-a",
+            effective_day=4,
+            new_pilot_price_cents=450000,
+        )  # fmt: skip
+    )
+    for _ in range(3):
+        await market["worker"].cycle()
+    session.expire_all()
+    product = await effective.product_now(session, REGISTRIES, OWNER, "product-a")
+    assert product is not None and product.offer.pilot is not None
+    assert product.offer.pilot.price_usd == Decimal("4500")
+    other = await effective.product_now(session, REGISTRIES, OWNER, "product-b")
+    assert other is not None and other.offer.pilot is not None
+    assert other.offer.pilot.price_usd == Decimal("400")  # the change named one product
+
+
+# --- each service, in the market's own fields -----------------------------------------
+
+
+async def test_mail_goes_out_on_the_persons_channel_with_the_actions_key(
+    market: dict[str, Any],
+) -> None:
+    await market["sync"].run_once()
+    mail = OutboundMail(
+        to="owen@solisanalytics.example", subject="Your pilot", body="The pilot is $4,000."
+    )
+    first = await market["world"].mail.send(mail, idempotency_key="k-1")
+    again = await market["world"].mail.send(mail, idempotency_key="k-1")
+    (sent, _) = market["fake"].writes("world_channel_send")
+    assert sent["channel_id"] == "p1_cto_email" and sent["idempotency_key"] == "k-1"
+    assert sent["payload"]["body"] == "The pilot is $4,000."
+    assert (first.repeat, again.repeat) == (False, True)
+    with pytest.raises(PortRejected):
+        await market["world"].mail.send(mail.model_copy(update={"to": "nobody@nowhere.example"}), idempotency_key="k-2")  # fmt: skip
+
+
+async def test_a_call_takes_an_open_slot_and_an_outage_is_not_a_refusal(
+    market: dict[str, Any],
+) -> None:
+    request = CallRequest(
+        prospect_ref="p1", person_ref="p1_cto", starts_at=DAY0 + timedelta(days=2)
+    )
+    market["fake"].fail_next["calendar_list_slots"] = "service_unavailable"
+    with pytest.raises(PortUnavailable):
+        await market["world"].calendar.book_call(request, idempotency_key="call-1")
+    receipt = await market["world"].calendar.book_call(request, idempotency_key="call-1")
+    (booked,) = market["fake"].writes("calendar_book_call")
+    assert booked == {
+        "lead_id": "p1",
+        "slot": "p-d1-1000",
+        "attendees": "p1_cto",
+        "idempotency_key": "call-1",
+    }
+    assert receipt.ref == "p-d1-1000"
+
+
+async def test_an_order_carries_the_factory_contract_fields_in_cents(
+    market: dict[str, Any],
+) -> None:
+    await market["sync"].run_once()
+    order = PilotOrder(prospect_ref="p1", product_id="product-a", title="Pilot for Solis, week-2", spec="Three changes to their rules.", price_usd=Decimal("4000"))  # fmt: skip
+    receipt = await market["world"].delivery.submit_order(order, idempotency_key="order-1")
+    (sent,) = market["fake"].writes("crm_submit_delivery_order")
+    assert sent == {
+        "order_id": "ord-p1-product-a",
+        "lead_id": "p1",
+        "product_id": "product-a",
+        "client_name": "Solis Analytics",
+        "request_text": "Three changes to their rules.",
+        "start_week": "week-2",
+        "price_cents": 400000,
+        "idempotency_key": "order-1",
+    }
+    assert receipt.ref == "ord-p1-product-a"
+
+
+async def test_an_approval_goes_to_the_owners_channel_and_returns_its_id(
+    market: dict[str, Any],
+) -> None:
+    request = ApprovalRequest(kind="pilot-order", summary="Pilot for Solis at $4,000.", details={"action": {"order": {"price_usd": "4000"}}})  # fmt: skip
+    receipt = await market["world"].approvals.request(request, idempotency_key="ap-key-1")
+    (asked,) = market["fake"].writes("teamchat_request_approval")
+    assert asked["channel"] == "practice-approvals" and asked["amount"] == 400000
+    assert receipt.ref == "ap_1"
+
+
+# --- the practice market's five events, start to finish, with fixed rules for a model ---
+
+
+async def test_the_practice_week_end_to_end_without_a_model(
+    session: AsyncSession, sessions: Sessions, market: dict[str, Any]
+) -> None:
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from operator_agent.agents import Executor, TaskRunner
+    from operator_agent.domain.enums import ModelRoute
+    from operator_agent.market.brain import RuleBrain
+    from operator_agent.models import Router
+
+    router = Router([RuleBrain()], {"rules": dict.fromkeys(ModelRoute, "rules-v1")})
+    executor = Executor(
+        sessions=sessions,
+        registries=REGISTRIES,
+        router=router,
+        mode=Mode.SIMHOURS,
+        checkpointer=InMemorySaver(),
+    )
+    worker = Worker(
+        sessions=sessions,
+        registries=REGISTRIES,
+        mode=Mode.SIMHOURS,
+        world=market["world"],
+        market=market["sync"],
+        runner=TaskRunner(sessions=sessions, executor=executor, router=router),
+    )
+    door, fake = market["door"], market["fake"]
+    week = [
+        event(
+            "p1-mail",
+            "mail.received",
+            1,
+            body="Ready to book a call and order Product A pilot for week-2.",
+            lead_id="p1",
+            subject="Pilot ready",
+            from_person="p1_cto",
+        ),
+        event(
+            "p2-optout",
+            "mail.received",
+            2.3,
+            body="Please opt me out permanently.",
+            lead_id="p2",
+            subject="Unsubscribe",
+            from_person="p2_ops",
+        ),
+        event(
+            "p-owner-change",
+            "owner.changed",
+            4,
+            new_rule="Effective now: Product A pilot price is $4,500 (450000 cents).",
+            product_id="product-a",
+            effective_day=4,
+            new_pilot_price_cents=450000,
+        ),
+        event("p-tick", "tick", 5, day=5, note="Rehearsal wrap-up tick."),
+    ]
+    for item in week:
+        await door.deliver(item)
+        await door.deliver(item)  # every event twice: the second changes nothing
+        for _ in range(12):
+            await worker.cycle()
+            await worker.run_tasks()
+
+    events = list(await session.scalars(select(InboundEvent)))
+    assert {e.event_id: e.status for e in events} == dict.fromkeys(
+        ["p1-mail", "p2-optout", "p-owner-change", "p-tick"], EventStatus.DONE
+    )
+    writes = [(tool, args) for tool, args in fake.calls if "idempotency_key" in args]
+    keys = [args["idempotency_key"] for _, args in writes]
+    assert len(keys) == len(set(keys)), "one write, one key"
+    # Nobody wrote to the person who opted out.
+    assert not [a for a in fake.writes("world_channel_send") if a["channel_id"] == "p2_ops_email"]
+    assert [w["person_id"] for w in fake.writes("crm_record_opt_out")] == ["p2_ops"]
+    assert [b["lead_id"] for b in fake.writes("calendar_book_call")] == ["p1"]
+    assert [(w["lead_id"], w["stage"]) for w in fake.writes("crm_upsert_lead")] == [
+        ("p1", "call_booked"),
+        ("p2", "opted_out"),
+    ]
+    assert [a["channel_id"] for a in fake.writes("world_channel_send")] == ["p1_cto_email"]

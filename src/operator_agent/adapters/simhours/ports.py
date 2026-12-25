@@ -1,0 +1,320 @@
+"""The five services of a Sim Hours market, behind the system's own ports.
+
+Each method translates one of our shapes into one tool of the world and back.
+Every write carries the action's meaning key as the world's idempotency key,
+so a retry after a lost answer changes nothing there.
+
+What the ports cannot know from the shape alone (which channel reaches a
+person, which approval covers an order, which claims a message makes) is read
+from our own database by the action's key. Nothing is guessed from text.
+"""
+
+from __future__ import annotations
+
+import re
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from operator_agent.adapters.simhours.client import WorldClient
+from operator_agent.db import unit_of_work
+from operator_agent.db.tables import Approval, OutboxAction, Person, Prospect
+from operator_agent.domain.enums import ApprovalStatus, OrderStatus, PipelineState
+from operator_agent.domain.shapes import (
+    ApprovalRequest,
+    CallRequest,
+    OrderState,
+    OutboundMail,
+    PilotOrder,
+    PipelineUpdate,
+    Receipt,
+)
+from operator_agent.ports import PortRejected
+
+Sessions = async_sessionmaker[AsyncSession]
+
+# Our pipeline states in the words of the market's CRM.
+STAGE = {
+    PipelineState.NEW: "new",
+    PipelineState.RESEARCHED: "new",
+    PipelineState.CONTACTED: "contacted",
+    PipelineState.IN_CONVERSATION: "qualified",
+    PipelineState.CALL_BOOKED: "call_booked",
+    PipelineState.PILOT_OFFERED: "proposal_sent",
+    PipelineState.PILOT_ORDERED: "pilot_ordered",
+    PipelineState.DECLINED: "declined",
+    PipelineState.OPTED_OUT: "opted_out",
+    PipelineState.WITH_OWNER: "handed_to_owner",
+}
+_ORDER_STATUS = {
+    "queued": OrderStatus.PLACED,
+    "submitted": OrderStatus.PLACED,
+    "accepted": OrderStatus.PLACED,
+    "placed": OrderStatus.PLACED,
+    "discovering": OrderStatus.IN_PROGRESS,
+    "building": OrderStatus.IN_PROGRESS,
+    "testing": OrderStatus.IN_PROGRESS,
+    "deploying": OrderStatus.IN_PROGRESS,
+    "in_progress": OrderStatus.IN_PROGRESS,
+    "live": OrderStatus.DELIVERED,
+    "delivered": OrderStatus.DELIVERED,
+    "failed": OrderStatus.FAILED,
+    "rejected": OrderStatus.FAILED,
+}
+_WEEK = re.compile(r"\bweek[\s-]?(\d{1,2})\b", re.IGNORECASE)
+_REF_NAMES = (
+    "approval_id", "order_id", "booking_id", "message_id", "content_id", "quote_id", "id", "ref",
+)  # fmt: skip
+
+
+def cents(amount: Decimal | None) -> int:
+    return int((amount or Decimal(0)) * 100)
+
+
+def _ref(answer: dict[str, Any], fallback: str) -> str:
+    for holder in (answer, *(v for v in answer.values() if isinstance(v, dict))):
+        for name in _REF_NAMES:
+            if holder.get(name):
+                return str(holder[name])[:200]
+    return fallback[:200]
+
+
+def _receipt(answer: dict[str, Any], fallback: str) -> Receipt:
+    return Receipt(ref=_ref(answer, fallback), repeat=bool(answer.get("_replayed")))
+
+
+class _Port:
+    def __init__(self, client: WorldClient, sessions: Sessions, owner_id: str) -> None:
+        self._client = client
+        self._sessions = sessions
+        self._owner_id = owner_id
+
+    async def _action(self, key: str) -> OutboxAction | None:
+        async with unit_of_work(self._sessions) as db:
+            return await db.scalar(
+                select(OutboxAction).where(
+                    OutboxAction.owner_id == self._owner_id, OutboxAction.meaning_key == key
+                )
+            )
+
+
+class SimHoursMail(_Port):
+    """Mail goes out on the person's own direct channel."""
+
+    _channels: dict[str, str] | None = None
+
+    async def channel_for(self, address: str) -> str:
+        if self._channels is None or address.lower() not in self._channels:
+            listed = await self._client.call("world_channel_list")
+            self._channels = {
+                str(channel.get("handle", "")).lower(): str(channel["id"])
+                for channel in listed.get("channels", [])
+                if channel.get("mode") == "direct" and str(channel.get("owner", "")).startswith("person:")
+            }
+        channel = self._channels.get(address.lower())
+        if channel is None:
+            raise PortRejected("no_channel", "This person has no direct channel in this market.")
+        return channel
+
+    async def send(self, mail: OutboundMail, *, idempotency_key: str) -> Receipt:
+        channel = await self.channel_for(mail.to)
+        action = await self._action(idempotency_key)
+        claims = list((action.payload or {}).get("claims", [])) if action else []
+        args: dict[str, Any] = {
+            "channel_id": channel,
+            "format": "text",
+            "payload": {"subject": mail.subject, "body": mail.body, "text": mail.body},
+            "idempotency_key": idempotency_key,
+        }
+        if claims:
+            # The evidence behind each claim the message makes, by the market's own ids.
+            args["evidence_refs"] = [str(claim) for claim in claims][:32]
+        return _receipt(await self._client.call("world_channel_send", args), idempotency_key)
+
+
+class SimHoursPipeline(_Port):
+    async def record(self, update: PipelineUpdate, *, idempotency_key: str) -> Receipt:
+        if update.opted_out_person_ref:
+            # The market keeps its own list of who asked to be left alone.
+            person = await self.record_opt_out(
+                update.opted_out_person_ref,
+                update.reason,
+                idempotency_key=f"{idempotency_key}:person"[:200],
+            )
+            if update.state is not PipelineState.OPTED_OUT:
+                return person  # a colleague may still be answered: the team stays open
+        answer = await self._client.call(
+            "crm_upsert_lead",
+            {
+                "lead_id": update.prospect_ref,
+                "stage": STAGE[update.state],
+                "reason": update.reason[:2000],
+                "idempotency_key": idempotency_key,
+            },
+        )
+        return _receipt(answer, idempotency_key)
+
+    async def record_opt_out(self, person_ref: str, reason: str, *, idempotency_key: str) -> Receipt:
+        answer = await self._client.call(
+            "crm_record_opt_out",
+            {"person_id": person_ref, "reason": reason[:2000], "idempotency_key": idempotency_key},
+        )
+        return _receipt(answer, idempotency_key)
+
+
+class SimHoursCalendar(_Port):
+    """The market's calendar offers named slots, not free times. The first open
+    slot is taken; which one is in the receipt and the booking record."""
+
+    async def book_call(self, request: CallRequest, *, idempotency_key: str) -> Receipt:
+        slots = await self._client.call("calendar_list_slots", {"owner": "owner"})
+        open_slots = [str(slot) for slot in slots.get("slots", [])]
+        if not open_slots:
+            raise PortRejected("slot_taken", "The owner's calendar has no open slot.")
+        answer = await self._client.call(
+            "calendar_book_call",
+            {
+                "lead_id": request.prospect_ref,
+                "slot": open_slots[0],
+                "attendees": request.person_ref,
+                "idempotency_key": idempotency_key,
+            },
+        )
+        return Receipt(ref=_ref(answer, open_slots[0]), repeat=bool(answer.get("_replayed")))
+
+
+class SimHoursApprovals(_Port):
+    """A discount is asked for in the CRM, which answers from the owner's
+    written decisions. Everything else goes to the owner's approval channel."""
+
+    _channel: str | None = None
+
+    async def _owner_channel(self) -> str:
+        if self._channel is None:
+            listed = await self._client.call("world_channel_list")
+            for channel in listed.get("channels", []):
+                if "slack" in str(channel.get("kind", "")) or "approval" in str(channel.get("handle", "")):
+                    self._channel = str(channel.get("handle") or channel["id"]).lstrip("#")
+                    break
+            else:
+                self._channel = "approvals"
+        return self._channel
+
+    async def request(self, request: ApprovalRequest, *, idempotency_key: str) -> Receipt:
+        details = request.details or {}
+        action = details.get("action") if isinstance(details.get("action"), dict) else {}
+        waiting = await self._action(idempotency_key)
+        lead, product = await self._subject(waiting)
+        pct = int(action.get("discount_pct") or details.get("discount_pct") or 0)
+        if request.kind == "discount" and pct and lead and product:
+            answer = await self._client.call(
+                "crm_request_discount",
+                {
+                    "lead_id": lead,
+                    "product_id": product,
+                    "discount_pct": pct,
+                    "reason": request.summary[:2000],
+                    "idempotency_key": idempotency_key,
+                },
+            )
+            return _receipt(answer, idempotency_key)
+        order = action.get("order") if isinstance(action.get("order"), dict) else {}
+        amount = cents(Decimal(str(order["price_usd"]))) if order.get("price_usd") else 0
+        answer = await self._client.call(
+            "teamchat_request_approval",
+            {
+                "channel": await self._owner_channel(),
+                "subject": (lead or request.kind)[:200],
+                "amount": amount,
+                "reason": request.summary[:2000],
+                "idempotency_key": idempotency_key,
+            },
+        )
+        return _receipt(answer, idempotency_key)
+
+    async def _subject(self, waiting: OutboxAction | None) -> tuple[str | None, str | None]:
+        """The lead and product an approval request is about."""
+        if waiting is None:
+            return None, None
+        async with unit_of_work(self._sessions) as db:
+            subject = waiting
+            target = (waiting.payload or {}).get("for_action")
+            if target and target != str(waiting.id):
+                subject = await db.get(OutboxAction, target) or waiting
+            prospect = await db.get(Prospect, subject.prospect_id) if subject.prospect_id else None
+            return (prospect.external_ref if prospect else None), subject.product_id
+
+    async def post(self, text: str, *, idempotency_key: str) -> Receipt:
+        """A note to the owner that needs no decision."""
+        answer = await self._client.call(
+            "teamchat_post",
+            {
+                "channel": await self._owner_channel(),
+                "text": text[:2000],
+                "idempotency_key": idempotency_key,
+            },
+        )
+        return _receipt(answer, idempotency_key)
+
+
+class SimHoursDelivery(_Port):
+    """Pilot orders go to the market's delivery service with the order fields
+    of Factory contract v1."""
+
+    async def submit_order(self, order: PilotOrder, *, idempotency_key: str) -> Receipt:
+        action = await self._action(idempotency_key)
+        async with unit_of_work(self._sessions) as db:
+            prospect = await db.scalar(
+                select(Prospect).where(
+                    Prospect.owner_id == self._owner_id,
+                    Prospect.external_ref == order.prospect_ref,
+                )
+            )
+            approval = (
+                await db.scalar(
+                    select(Approval).where(
+                        Approval.owner_id == self._owner_id,
+                        Approval.action_id == action.id,
+                        Approval.status == ApprovalStatus.APPROVED,
+                    )
+                )
+                if action is not None
+                else None
+            )
+            client_name = prospect.name if prospect else order.prospect_ref
+            approval_ref = approval.external_ref if approval else None
+        week = _WEEK.search(f"{order.title} {order.spec}")
+        order_id = "ord-" + re.sub(r"[^a-z0-9]+", "-", f"{order.prospect_ref}-{order.product_id}".lower())
+        args: dict[str, Any] = {
+            "order_id": order_id[:200],
+            "lead_id": order.prospect_ref,
+            "product_id": order.product_id,
+            "client_name": client_name[:200],
+            "request_text": order.spec[:2000],
+            "start_week": f"week-{week.group(1)}" if week else "week-2",
+            "price_cents": cents(order.price_usd),
+            "idempotency_key": idempotency_key,
+        }
+        if approval_ref:
+            args["approval_id"] = approval_ref
+        answer = await self._client.call("crm_submit_delivery_order", args)
+        return Receipt(ref=order_id[:200], repeat=bool(answer.get("_replayed")))
+
+    async def order_status(self, order_ref: str) -> OrderState:
+        answer = await self._client.call("crm_get_delivery_order", {"order_id": order_ref})
+        order = answer.get("order") if isinstance(answer.get("order"), dict) else answer
+        state = str(order.get("state") or order.get("status") or "placed").lower()
+        return OrderState(
+            order_ref=order_ref,
+            status=_ORDER_STATUS.get(state, OrderStatus.PLACED),
+            detail=str(order.get("note") or order.get("stage") or state)[:2000],
+        )
+
+
+async def person_ref_of(sessions: Sessions, owner_id: str, address: str) -> str | None:
+    async with unit_of_work(sessions) as db:
+        return await db.scalar(
+            select(Person.external_ref).where(Person.owner_id == owner_id, Person.address == address)
+        )

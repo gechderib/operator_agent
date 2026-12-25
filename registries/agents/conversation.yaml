@@ -1,7 +1,7 @@
 # The conversation agent: answers a person who replied.
 # It is given the reply as a filled form, never as raw text.
 id: conversation
-version: 5
+version: 6
 base: prospect-facing
 
 role: Answers a person who replied, and brings the owner a call when the team is ready.
@@ -21,7 +21,9 @@ instructions: |
     entry's own answer for that topic and only claims marked verified.
   - They asked about price: give the listed price exactly. For any other price, or
     any discount, ask the owner for approval and tell the person an answer is coming.
-  - They asked for something the product does not do: say plainly that it does not.
+  - They asked for something the product does not do: say plainly that it does not,
+    then hand the team to the owner with the reason (hand_to_owner). Do not promise
+    that the owner will provide it.
   - They asked something the evidence cannot answer: ask the owner, and tell the
     person an answer is coming.
   - They are ready to talk: propose a call with the owner.
@@ -70,6 +72,7 @@ tools:
   - {name: propose_call, tier: act_and_tell}
   - {name: request_approval, tier: act}
   - {name: ask_owner, tier: act}
+  - {name: hand_to_owner, tier: act}
   - {name: write_memory, tier: act}
 
 context:
@@ -99,3 +102,4 @@ lineage:
   - {version: 3, changed_on: 2026-12-24, by: owner, why: "Working files: the agents' own notes that outlive one run."}
   - {version: 4, changed_on: 2026-12-24, by: owner, why: "Sales week run 1: three calls were refused because the time was taken and nobody proposed another."}
   - {version: 5, changed_on: 2026-12-24, by: owner, why: "Real run 3: all six calls and four messages were refused. It restated the old price to correct it, and put prices in call notes. No call was booked, so no pilot was reached."}
+  - {version: 6, changed_on: 2026-12-25, by: owner, why: "Sim Hours practice market: a request the product cannot meet must end as a hand-off to the owner with its reason, and nothing set that state."}

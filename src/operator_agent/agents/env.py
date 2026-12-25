@@ -81,6 +81,9 @@ async def _product(
             .limit(1)
         )
     if product_id is None:
-        live = [p for p in registries.products_of(task.owner_id) if p.status is ProductStatus.LIVE]
-        product_id = live[0].id if live else None
+        every = await effective.products_now(db, registries, task.owner_id)
+        live = [p for p in every if p.status is ProductStatus.LIVE]
+        # In a market run the products are the market owner's, not the files'.
+        supplied = [p for p in live if p.id not in registries.products]
+        product_id = (supplied or live)[0].id if live else None
     return await effective.product_now(db, registries, task.owner_id, product_id)

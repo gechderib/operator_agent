@@ -29,6 +29,8 @@ class Settings(BaseSettings):
 
     # Where the agent runs.
     mode: Mode = Mode.SANDBOX
+    # In simhours mode: act in the market (true), or only listen and record (false).
+    simhours_acts: bool = True
     env: Literal["dev", "test", "prod"] = "dev"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 

@@ -36,6 +36,8 @@ class PipelineUpdate(Shape):
     prospect_ref: str = Field(min_length=1, max_length=200)
     state: PipelineState
     reason: str = Field(min_length=1, max_length=1_000)
+    # The person who asked to be left alone, when that is what is recorded.
+    opted_out_person_ref: str | None = Field(default=None, max_length=200)
 
 
 class CallRequest(Shape):

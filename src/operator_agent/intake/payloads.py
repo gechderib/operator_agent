@@ -65,6 +65,9 @@ class InboundMail:
     subject: str = ""
     thread_ref: str | None = None
     message_ref: str | None = None
+    # A market may name the sender and their team by its own ids, with no address.
+    person_ref: str | None = None
+    lead_ref: str | None = None
 
 
 def read_mail(payload: dict[str, Any]) -> InboundMail | None:
@@ -74,10 +77,14 @@ def read_mail(payload: dict[str, Any]) -> InboundMail | None:
         sender = _address(source.get(name))
         if sender:
             break
-    if sender is None:
+    person_ref = _text(source, ("from_person", "person_id", "persona_id", "from_person_id"))
+    lead_ref = _text(source, ("lead_id", "prospect_id", "company_id", "account_id"))
+    if sender is None and person_ref is None:
         return None
     return InboundMail(
-        sender=sender,
+        sender=sender or "",
+        person_ref=person_ref,
+        lead_ref=lead_ref,
         body=_text(source, ("body", "text", "body_text", "content", "plain"), MAX_BODY) or "",
         subject=_text(source, ("subject", "title")) or "",
         thread_ref=_text(source, ("thread_id", "thread_ref", "thread", "conversation_id")),
@@ -185,6 +192,16 @@ def read_owner_change(payload: dict[str, Any]) -> list[OwnerEdit]:
     if isinstance(source.get("paused"), bool):
         add("pause" if source["paused"] else "resume", {}, for_product=False)
 
+    # Amounts in cents, as a market's CRM writes them: new_pilot_price_cents: 450000.
+    for name, raw in source.items():
+        in_cents = re.fullmatch(r"(?:new_)?(?P<what>[a-z_]*price[a-z_]*)_cents", str(name))
+        amount = _number(raw) if in_cents else None
+        if in_cents is None or amount is None:
+            continue
+        kind = "pilot_price" if "pilot" in in_cents.group("what") else "price"
+        if not any(edit.kind == kind for edit in found):
+            add(kind, {"price_usd": str(amount / 100)})
+
     # "field: price, value: 450" style.
     what = (_text(source, ("field", "what", "target", "setting", "type")) or "").lower()
     new = source.get("new_value", source.get("value", source.get("new", source.get("to"))))
@@ -206,7 +223,7 @@ def read_owner_change(payload: dict[str, Any]) -> list[OwnerEdit]:
         elif compact in ("status", "product_status") and isinstance(new, str):
             add("product_status", {"status": new.strip().lower()})
 
-    rule = _text(source, ("rule", "rule_text", "text", "instruction"), 2_000)
+    rule = _text(source, ("new_rule", "rule", "rule_text", "text", "instruction"), 2_000)
     if rule:
         add("rule", {"text": rule, "rule_id": _text(source, ("rule_id",), 16)})
     if not found:

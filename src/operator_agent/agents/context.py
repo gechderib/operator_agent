@@ -161,6 +161,24 @@ async def _owner_rules(env: Env) -> str:
     if said:
         lines.append("Changed by the owner during this run (these replace what is above):")
         lines += [f"- {text}" for text in said]
+    pages = await env.db.scalars(
+        select(MemoryEntry.content)
+        .where(
+            MemoryEntry.owner_id == env.owner_id,
+            MemoryEntry.scope == MemoryScope.BUSINESS,
+            MemoryEntry.kind == "owner_page",
+            MemoryEntry.replaced_at.is_(None),
+            MemoryEntry.forgotten_at.is_(None),
+        )
+        .order_by(MemoryEntry.source)
+    )
+    written = list(pages)
+    if written:
+        lines.append(
+            "The owner's own pages for this market. Where they differ from a rule above, "
+            "the stricter one holds:"
+        )
+        lines += written
     return "\n".join(lines)
 
 

@@ -19,7 +19,7 @@ from operator_agent.db.tables import Approval, InboundEvent, OutboxAction, Owner
 from operator_agent.domain.enums import ActionType, MemoryScope, OutboxStatus
 from operator_agent.intake.payloads import Decision, OwnerEdit
 from operator_agent.intake.steps import Ctx, TryLater, agent_for, queue_task, remember
-from operator_agent.outbox import approvals, control
+from operator_agent.outbox import approvals, control, effective
 from operator_agent.registries import overlay
 
 _KEY_PREFIX = f"{ActionType.REQUEST_APPROVAL.value}:"
@@ -194,7 +194,9 @@ def _describe(edit: OwnerEdit) -> str:
 async def handle_owner_change(
     db: AsyncSession, event: InboundEvent, ctx: Ctx, edits: list[OwnerEdit]
 ) -> dict[str, Any]:
-    products = {product.id for product in ctx.registries.products_of(event.owner_id)}
+    products = {
+        product.id for product in await effective.products_now(db, ctx.registries, event.owner_id)
+    }
     applied: list[str] = []
     for index, edit in enumerate(edits):
         product_id = edit.product_id if edit.product_id in products else None

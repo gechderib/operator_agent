@@ -93,7 +93,40 @@ async def opt_out(db: AsyncSession, person: Person, *, at: datetime, source: str
     closed = 0
     if not still_open:
         closed = await _close_prospect(db, person, at)
+    else:
+        await _tell_the_market(db, person, at)
     return {"cancelled": cancelled.rowcount, "tasks": tasks.rowcount, "prospect_closed": closed}
+
+
+async def _tell_the_market(db: AsyncSession, person: Person, at: datetime) -> None:
+    """A colleague may still be written to, so the team stays where it is. The
+    market's record of who asked to be left alone is still told, once."""
+    prospect = await db.get(Prospect, person.prospect_id)
+    entry = await db.scalar(
+        select(PipelineEntry)
+        .where(
+            PipelineEntry.owner_id == person.owner_id,
+            PipelineEntry.prospect_id == person.prospect_id,
+        )
+        .limit(1)
+    )
+    if prospect is None or entry is None:
+        return
+    await propose(
+        db,
+        owner_id=person.owner_id,
+        draft=PipelineDraft(
+            update=PipelineUpdate(
+                prospect_ref=prospect.external_ref,
+                state=entry.state,
+                reason="One person asked to be left alone. Others in the team did not.",
+                opted_out_person_ref=person.external_ref,
+            )
+        ),
+        key_parts=(person.id, "opted-out-person"),
+        created_by=SYSTEM,
+        now=at,
+    )
 
 
 async def _close_prospect(db: AsyncSession, person: Person, at: datetime) -> int:
@@ -125,6 +158,7 @@ async def _close_prospect(db: AsyncSession, person: Person, at: datetime) -> int
                 prospect_ref=prospect.external_ref,
                 state=PipelineState.OPTED_OUT,
                 reason="Asked to be left alone.",
+                opted_out_person_ref=person.external_ref,
             )
         ),
         key_parts=(prospect.id, "opted-out"),

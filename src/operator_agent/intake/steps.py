@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from operator_agent.db.tables import InboundEvent, MemoryEntry, Task, TraceStep
+from operator_agent.db.tables import InboundEvent, MemoryEntry, Person, Task, TraceStep
 from operator_agent.domain.enums import MemoryScope, Mode, TaskStatus
 from operator_agent.registries import Registries
 
@@ -111,3 +112,33 @@ def trace(db: AsyncSession, event: InboundEvent, ctx: Ctx, result: dict[str, Any
             virtual_at=event.virtual_at,
         )
     )
+
+
+async def ensure_person(
+    db: AsyncSession,
+    owner_id: str,
+    prospect_id: Any,
+    person_ref: str,
+    *,
+    name: str | None = None,
+    role: str = "",
+    address: str | None = None,
+) -> Person:
+    """The person with this market id, created if this is the first we hear of them."""
+    person = await db.scalar(
+        select(Person).where(Person.owner_id == owner_id, Person.external_ref == person_ref)
+    )
+    if person is None:
+        person = Person(
+            owner_id=owner_id,
+            prospect_id=prospect_id,
+            external_ref=person_ref,
+            name=(name or person_ref)[:200],
+            role=role,
+            address=address or f"{person_ref}@market.invalid",
+        )
+        db.add(person)
+        await db.flush()
+    elif address and person.address.endswith("@market.invalid"):
+        person.address = address
+    return person

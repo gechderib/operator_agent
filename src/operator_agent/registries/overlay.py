@@ -23,6 +23,7 @@ MAX_DISCOUNT = "max_discount"
 PRODUCT_STATUS = "product_status"
 OUTREACH = "outreach"
 RULE = "rule"  # free text: kept for the agents to read; code cannot apply it
+MARKET_PRODUCT = "market_product"  # a whole product entry, read from a market's owner brief
 OTHER = "other"  # not understood: kept whole, applied to nothing
 
 APPLIED_BY_CODE = frozenset({PRICE, PILOT_PRICE, MAX_DISCOUNT, PRODUCT_STATUS, OUTREACH})

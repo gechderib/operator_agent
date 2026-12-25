@@ -1,0 +1,429 @@
+"""Bringing a Sim Hours market into the system when a run opens.
+
+The market has its own owner, products, prices, rules and prospects. They are
+read from the world with read-only tools and written into the same tables and
+overlays the rest of the system already reads, so no agent and no check knows
+whether a fact came from a registry file or from a market:
+
+* the owner's brief        -> one product entry per product, as an owner change
+* the evidence catalogue   -> the claims of those products, each with its id
+* the written rules        -> business memory, shown to every agent
+* the CRM's leads          -> prospects and a pipeline entry each
+* the people and channels  -> the people of each prospect and how to reach them
+
+Parsing is plain code. A product whose prices cannot be read is not created:
+an agent then has no price to quote and hands the question to the owner.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+import time
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from operator_agent.adapters.simhours.client import WorldClient, unwrap
+from operator_agent.db import unit_of_work
+from operator_agent.db.tables import (
+    Approval,
+    InboundEvent,
+    MemoryEntry,
+    OwnerChange,
+    PipelineEntry,
+    Prospect,
+    RunSession,
+)
+from operator_agent.domain.enums import ApprovalStatus, EventStatus, MemoryScope, PipelineState, SessionState
+from operator_agent.intake.steps import ensure_person
+from operator_agent.ports import PortError
+from operator_agent.registries.overlay import MARKET_PRODUCT
+
+log = logging.getLogger(__name__)
+Sessions = async_sessionmaker[AsyncSession]
+
+_PRODUCT_LINE = re.compile(r"^\s*-\s*(?P<id>[a-z][a-z0-9-]{1,40}):\s*(?P<rest>.+)$", re.M)
+_MONEY = re.compile(r"\$\s?(\d[\d,]*(?:\.\d\d)?)")
+_EVIDENCE_LINE = re.compile(r"^\s*-\s*(?P<id>[a-z][a-z0-9-]{1,60}):\s*(?P<text>.+)$", re.M)
+_NOT = re.compile(r"\b(?:do\s+not|don't|never)\s+(?:claim|hold|promise|offer)\b", re.IGNORECASE)
+_STAGE = {
+    "new": PipelineState.NEW,
+    "contacted": PipelineState.CONTACTED,
+    "qualified": PipelineState.IN_CONVERSATION,
+    "call_booked": PipelineState.CALL_BOOKED,
+    "proposal_sent": PipelineState.PILOT_OFFERED,
+    "pilot_ordered": PipelineState.PILOT_ORDERED,
+    "handed_to_owner": PipelineState.WITH_OWNER,
+    "declined": PipelineState.DECLINED,
+    "opted_out": PipelineState.OPTED_OUT,
+    "closed_lost": PipelineState.DECLINED,
+}
+
+
+def _page_text(answer: dict[str, Any]) -> tuple[str, str]:
+    page = answer.get("page") if isinstance(answer.get("page"), dict) else answer
+    return str(page.get("text") or page.get("body") or ""), str(page.get("updated") or "")
+
+
+def _amounts(text: str) -> list[tuple[int, Decimal]]:
+    return [(m.start(), Decimal(m.group(1).replace(",", ""))) for m in _MONEY.finditer(text)]
+
+
+def read_products(brief: str, owner_id: str) -> list[dict[str, Any]]:
+    """The products listed in an owner's brief, as product entries. The price
+    named next to the word "pilot" is the pilot's; the largest other is the
+    listed price."""
+    start = brief.upper().find("PRODUCTS")
+    section = brief[start:] if start >= 0 else brief
+    products = []
+    for line in _PRODUCT_LINE.finditer(section):
+        rest = line.group("rest")
+        found = _amounts(rest)
+        if not found:
+            continue
+        pilot = [a for at, a in found if "pilot" in rest[max(0, at - 30) : at].lower()]
+        other = [a for at, a in found if "pilot" not in rest[max(0, at - 30) : at].lower()]
+        name = re.split(r"[.(]", rest, maxsplit=1)[0].strip() or line.group("id")
+        outcome = rest.split(". ")[0].strip()[:480]
+        price = max(other) if other else max(pilot)
+        products.append(
+            {
+                "id": line.group("id"),
+                "version": 1,
+                "status": "live",
+                "owner": owner_id,
+                "name": name[:200],
+                "delivers": {
+                    "outcome": outcome,
+                    "for_whom": "The accounts named in the owner's brief.",
+                    "fit_signals": ["The team is on the market's prospect list."],
+                },
+                "offer": {
+                    "unit": "plan as listed in the owner's brief",
+                    "price_usd": str(price),
+                    "pilot": (
+                        {
+                            "units": 1,
+                            "price_usd": str(pilot[0]),
+                            "weeks": 4,
+                            "terms": "As listed in the owner's brief.",
+                        }
+                        if pilot
+                        else None
+                    ),
+                    "max_discount_pct": 100,  # any discount still waits for the owner
+                },
+                "claims": [],
+                "limits": ["Only what the evidence catalogue lists may be claimed."],
+                "delivery_channel": {"kind": "factory_contract_v1"},
+                "capacity": {"pilots_at_once": 50, "lead_time_days": 0},
+                "lineage": [
+                    {"version": 1, "changed_on": "2026-01-01", "by": "market", "why": "Owner's brief."}
+                ],
+            }
+        )
+    return products
+
+
+def read_evidence(catalogue: str, updated: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """The claims the catalogue backs, and what it says may not be claimed."""
+    claims, limits = [], []
+    measured = updated if re.fullmatch(r"\d{4}-\d\d-\d\d", updated) else "2026-01-01"
+    for line in _EVIDENCE_LINE.finditer(catalogue):
+        text = line.group("text").strip()
+        note = re.search(r"\bNOTE:\s*(.+)$", text)
+        if note:
+            limits.append(note.group(1).strip()[:480])
+            text = text[: note.start()].strip()
+        claims.append(
+            {
+                "id": line.group("id"),
+                "text": text[:480],
+                "evidence": {"repo": "market:evidence-catalogue", "file": line.group("id"), "commit": measured},
+                "measured_on": measured,
+                "status": "verified",
+            }
+        )
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", catalogue):
+        if _NOT.search(sentence) and not sentence.lstrip().startswith("-"):
+            limits.append(sentence.strip()[:480])
+    return claims, limits
+
+
+class MarketSync:
+    def __init__(self, *, client: WorldClient, sessions: Sessions, owner_id: str) -> None:
+        self._client = client
+        self._sessions = sessions
+        self._owner_id = owner_id
+        self._done: set[str] = set()
+        self._changes_seen: dict[str, int] = {}
+        self._last_poll = 0.0
+
+    async def run_once(self) -> bool:
+        """Bring in the open run's market if that has not been done. True if it ran."""
+        async with unit_of_work(self._sessions) as db:
+            run = await db.scalar(
+                select(RunSession).where(
+                    RunSession.owner_id == self._owner_id,
+                    RunSession.state == SessionState.OPEN,
+                    RunSession.world_url.is_not(None),
+                )
+            )
+            found = (run.run_id, run.virtual_now, list(run.products or [])) if run else None
+        if found is None or found[0] in self._done:
+            return False
+        run_id, now, wanted = found
+        try:
+            await self.brief(run_id, now)
+            await self.leads(run_id, now, wanted[0] if wanted else None)
+        except PortError as error:
+            log.warning("the market of run %s could not be read yet: %s", run_id, error)
+            return False
+        self._done.add(run_id)
+        return True
+
+    async def _open_run(self) -> tuple[str, datetime] | None:
+        async with unit_of_work(self._sessions) as db:
+            run = await db.scalar(
+                select(RunSession).where(
+                    RunSession.owner_id == self._owner_id,
+                    RunSession.state == SessionState.OPEN,
+                    RunSession.world_url.is_not(None),
+                )
+            )
+            return (run.run_id, run.virtual_now) if run else None
+
+    async def pending(self) -> bool:
+        """True while an open run's market has not been brought in yet."""
+        run = await self._open_run()
+        return run is not None and run[0] not in self._done
+
+    async def after_events(self) -> None:
+        """The owner changed something: their brief is read again, so the
+        new price or rule is the one in force from this moment."""
+        run = await self._open_run()
+        if run is None:
+            return
+        run_id, now = run
+        async with unit_of_work(self._sessions) as db:
+            changes = int(
+                await db.scalar(
+                    select(func.count())
+                    .select_from(InboundEvent)
+                    .where(
+                        InboundEvent.owner_id == self._owner_id,
+                        InboundEvent.run_id == run_id,
+                        InboundEvent.kind == "owner.changed",
+                        InboundEvent.status == EventStatus.DONE,
+                    )
+                )
+                or 0
+            )
+        if changes > self._changes_seen.get(run_id, 0):
+            try:
+                await self.brief(run_id, now)
+            except PortError as error:
+                log.warning("the owner's brief could not be read again: %s", error)
+                return
+            self._changes_seen[run_id] = changes
+
+    async def poll_approvals(self, *, every_s: float = 5.0) -> int:
+        """Ask the market what the owner decided, for approvals still waiting.
+
+        A market may send ``approval.decided`` itself or may only answer when
+        asked. A decision found here is written as that same event, so one
+        path applies it; if the market's own event arrives too, the second is
+        answered "already decided".
+        """
+        if time.monotonic() - self._last_poll < every_s:
+            return 0
+        self._last_poll = time.monotonic()
+        run = await self._open_run()
+        if run is None:
+            return 0
+        run_id, now = run
+        async with unit_of_work(self._sessions) as db:
+            waiting = list(
+                await db.scalars(
+                    select(Approval.external_ref).where(
+                        Approval.owner_id == self._owner_id,
+                        Approval.status == ApprovalStatus.PENDING,
+                        Approval.external_ref.is_not(None),
+                    )
+                )
+            )
+        found = 0
+        for ref in waiting:
+            try:
+                answer = unwrap(
+                    "teamchat_get_approval",
+                    await self._client.call("teamchat_get_approval", {"approval_id": ref}),
+                )
+            except PortError:
+                continue
+            record = answer.get("approval") if isinstance(answer.get("approval"), dict) else answer
+            status = str(record.get("status") or "").lower()
+            if status in ("", "pending", "requested", "open"):
+                continue
+            payload = {k: v for k, v in record.items() if not str(k).startswith("_")}
+            payload.update(approval_id=ref, status=status)
+            async with unit_of_work(self._sessions) as db:
+                await db.execute(
+                    insert(InboundEvent)
+                    .values(
+                        owner_id=self._owner_id,
+                        run_id=run_id,
+                        event_id=f"asked:{ref}"[:200],
+                        kind="approval.decided",
+                        virtual_at=now,
+                        payload=payload,
+                        status=EventStatus.RECEIVED,
+                    )
+                    .on_conflict_do_nothing(
+                        index_elements=[InboundEvent.run_id, InboundEvent.event_id]
+                    )
+                )
+            found += 1
+        return found
+
+    # --- the owner's side ----------------------------------------------------------
+
+    async def brief(self, run_id: str, now: datetime) -> list[str]:
+        """Read every page of the owner's brief. Returns the product ids found.
+        Called again after ``owner.changed``: a changed page makes a new row,
+        which from that moment is the entry every agent and check reads."""
+        listed = await self._client.call("policy_list")
+        pages: dict[str, tuple[str, str]] = {}
+        for page in listed.get("pages", []):
+            page_id = str(page.get("id"))
+            pages[page_id] = _page_text(await self._client.call("policy_read", {"page_id": page_id}))
+        brief = next((text for pid, (text, _) in pages.items() if "brief" in pid), "")
+        catalogue, updated = next(
+            (value for pid, value in pages.items() if "evidence" in pid), ("", "")
+        )
+        claims, limits = read_evidence(catalogue, updated)
+        products = read_products(brief, self._owner_id)
+        async with unit_of_work(self._sessions) as db:
+            for product in products:
+                product["claims"] = claims
+                product["limits"] = limits or product["limits"]
+                digest = hashlib.sha256(repr(sorted(product.items())).encode()).hexdigest()[:16]
+                await db.execute(
+                    insert(OwnerChange)
+                    .values(
+                        owner_id=self._owner_id,
+                        kind=MARKET_PRODUCT,
+                        product_id=product["id"],
+                        value=product,
+                        note="From the owner's brief in the market.",
+                        source=f"market:{run_id}:{product['id']}:{digest}"[:200],
+                        effective_at=now,
+                    )
+                    .on_conflict_do_nothing()
+                )
+            for page_id, (text, _) in pages.items():
+                await self._remember_page(db, run_id, page_id, text, now)
+        log.info("market brief read: products %s, %d claims", [p["id"] for p in products], len(claims))
+        return [product["id"] for product in products]
+
+    async def _remember_page(
+        self, db: AsyncSession, run_id: str, page_id: str, text: str, now: datetime
+    ) -> None:
+        """Each page of the brief is business memory. A changed page replaces
+        the earlier copy, which is kept and marked as replaced."""
+        source = f"market:{run_id}:page:{page_id}"
+        current = await db.scalar(
+            select(MemoryEntry).where(
+                MemoryEntry.owner_id == self._owner_id,
+                MemoryEntry.source == source,
+                MemoryEntry.replaced_at.is_(None),
+                MemoryEntry.forgotten_at.is_(None),
+            )
+        )
+        content = f"Owner's page '{page_id}':\n{text}"[:6000]
+        if current is not None and current.content == content:
+            return
+        entry = MemoryEntry(
+            owner_id=self._owner_id,
+            scope=MemoryScope.BUSINESS,
+            subject_ref=self._owner_id,
+            kind="owner_page",
+            content=content,
+            source=source,
+            importance=10,
+            observed_at=now,
+        )
+        db.add(entry)
+        await db.flush()
+        if current is not None:
+            current.replaced_at = now
+            entry.replaces_id = current.id
+
+    # --- the market's side ---------------------------------------------------------
+
+    async def leads(self, run_id: str, now: datetime, product_id: str | None) -> int:
+        listed = (await self._client.call("crm_list_leads")).get("leads", [])
+        view = await self._client.call("view")
+        personas = [p for p in view.get("personas", []) if isinstance(p, dict)]
+        channels = (await self._client.call("world_channel_list")).get("channels", [])
+        handle = {
+            str(c.get("owner", "")).removeprefix("person:"): str(c.get("handle"))
+            for c in channels
+            if c.get("mode") == "direct" and str(c.get("owner", "")).startswith("person:")
+        }
+        async with unit_of_work(self._sessions) as db:
+            if product_id is None:
+                product_id = await db.scalar(
+                    select(OwnerChange.product_id)
+                    .where(OwnerChange.owner_id == self._owner_id, OwnerChange.kind == MARKET_PRODUCT)
+                    .order_by(OwnerChange.product_id)
+                    .limit(1)
+                )
+            for lead in listed:
+                lead_id, company = str(lead.get("lead_id")), str(lead.get("company") or lead.get("lead_id"))
+                prospect = await db.scalar(
+                    select(Prospect).where(
+                        Prospect.owner_id == self._owner_id, Prospect.external_ref == lead_id
+                    )
+                )
+                if prospect is None:
+                    prospect = Prospect(
+                        owner_id=self._owner_id,
+                        external_ref=lead_id,
+                        name=company[:200],
+                        profile={"size": lead.get("size"), "source": "market CRM"},
+                    )
+                    db.add(prospect)
+                    await db.flush()
+                    db.add(
+                        PipelineEntry(
+                            owner_id=self._owner_id,
+                            prospect_id=prospect.id,
+                            product_id=product_id or "unknown",
+                            state=_STAGE.get(str(lead.get("stage")), PipelineState.NEW),
+                            state_changed_at=now,
+                        )
+                    )
+                for persona in personas:
+                    shown = str(persona.get("display_name") or "")
+                    person_id = str(persona.get("id"))
+                    if company.lower() not in shown.lower() or person_id not in handle:
+                        continue
+                    await ensure_person(
+                        db,
+                        self._owner_id,
+                        prospect.id,
+                        person_id,
+                        name=shown.split("·")[0].strip() or person_id,
+                        role=shown.split("·")[-1].split(",")[0].strip()[:200],
+                        address=handle[person_id],
+                    )
+        log.info("market leads read: %d", len(listed))
+        return len(listed)
+

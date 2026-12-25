@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from operator_agent.adapters import build_world
 from operator_agent.adapters.discovery import WorldDiscovery
+from operator_agent.adapters.simhours import MarketSync, build_simhours
 from operator_agent.agents import (
     Executor,
     ModelReader,
@@ -69,6 +70,7 @@ class Worker:
         world: World | None,
         reader: Reader | None = None,
         runner: TaskRunner | None = None,
+        market: MarketSync | None = None,
         tasks_per_round: int = 3,
         interval_s: float = 2.0,
         port_timeout_s: float = 20.0,
@@ -80,6 +82,7 @@ class Worker:
         self._world = world
         self._interval_s = interval_s
         self._runner = runner
+        self._market = market
         self._tasks_per_round = tasks_per_round
         self._intake = Intake(sessions=sessions, registries=registries, mode=mode, reader=reader)
         self._dispatcher = (
@@ -112,8 +115,18 @@ class Worker:
 
     async def cycle(self) -> CycleReport:
         report = CycleReport()
+        if self._market is not None:
+            # A market's owner, products and prospects are read before its events:
+            # a reply from someone not yet known would be turned away.
+            await self._market.run_once()
+            if await self._market.pending():
+                return report
+            await self._market.poll_approvals()
         for owner_id in self._registries.owners:
-            report.events += (await self._intake.run_once(owner_id)).done
+            handled = await self._intake.run_once(owner_id)
+            report.events += handled.done
+            if self._market is not None and handled.done:
+                await self._market.after_events()
             now = await self._virtual_now(owner_id)
             if now is None:
                 continue  # no run is open: nothing may be reviewed or sent
@@ -187,14 +200,17 @@ class Worker:
             )
 
 
-def _world(settings: Settings) -> World | None:
-    try:
-        return build_world(settings)
-    except NotImplementedError as error:
-        # Intake and the policy check still run. Nothing is sent until the
-        # adapters for this mode exist.
-        log.warning("no world for mode %s: %s Nothing will be sent.", settings.mode.value, error)
-        return None
+def _world(
+    settings: Settings, sessions: async_sessionmaker[AsyncSession]
+) -> tuple[World | None, MarketSync | None]:
+    if settings.mode is Mode.SIMHOURS:
+        if not settings.simhours_acts:
+            # Listening only: every event is saved and answered, nothing is sent.
+            log.warning("OA_SIMHOURS_ACTS is off: the system listens and sends nothing")
+            return None, None
+        simhours = build_simhours(settings, sessions)
+        return simhours.world, simhours.market
+    return build_world(settings), None
 
 
 async def serve(
@@ -234,11 +250,13 @@ async def _serve(
     stop: asyncio.Event,
     router: Router,
 ) -> None:
+    world, market = _world(settings, sessions)
     common: dict[str, Any] = {
         "sessions": sessions,
         "registries": registries,
         "mode": settings.mode,
-        "world": _world(settings),
+        "world": world,
+        "market": market,
         "interval_s": settings.worker_interval_s,
         "port_timeout_s": settings.port_timeout_s,
         "port_max_attempts": settings.port_max_attempts,

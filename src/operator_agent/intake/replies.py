@@ -17,7 +17,7 @@ from operator_agent.domain.enums import MemoryScope, PipelineState
 from operator_agent.intake.optout import opt_out
 from operator_agent.intake.payloads import InboundMail
 from operator_agent.intake.reader import Intent, ReplyForm
-from operator_agent.intake.steps import Ctx, agent_for, later, queue_task, remember
+from operator_agent.intake.steps import Ctx, agent_for, ensure_person, later, queue_task, remember
 
 _BEFORE_A_REPLY = (PipelineState.NEW, PipelineState.RESEARCHED, PipelineState.CONTACTED)
 
@@ -32,11 +32,24 @@ async def handle_mail(
     if mail is None or form is None:
         return {"outcome": "unreadable", "note": "No sender address could be found."}
 
-    person = await db.scalar(
-        select(Person)
-        .where(Person.owner_id == event.owner_id, func.lower(Person.address) == mail.sender)
-        .with_for_update()
+    known = (
+        Person.external_ref == mail.person_ref
+        if mail.person_ref
+        else func.lower(Person.address) == mail.sender
     )
+    person = await db.scalar(
+        select(Person).where(Person.owner_id == event.owner_id, known).with_for_update()
+    )
+    if person is None and mail.person_ref and mail.lead_ref:
+        # A colleague at a team on the prospect list writes in for the first
+        # time. They are on the list through their team, and only they are answered.
+        team = await db.scalar(
+            select(Prospect).where(
+                Prospect.owner_id == event.owner_id, Prospect.external_ref == mail.lead_ref
+            )
+        )
+        if team is not None:
+            person = await ensure_person(db, event.owner_id, team.id, mail.person_ref)
     if person is None:
         # Someone not on the prospect list. Nothing is stored about them and
         # nothing is sent: rule R4 allows writing only to people on the list.
