@@ -710,3 +710,79 @@ def test_a_reply_can_ask_for_a_call_and_the_pilot_at_once() -> None:
     assert wants_pilot("Let's go ahead.")
     assert not wants_pilot("Do you support air-gapped on-prem?")
     assert not wants_pilot("What does the pilot cost?")
+
+
+async def test_a_colleague_writes_in_after_an_opt_out_and_only_they_are_answered(
+    session: AsyncSession, market: dict[str, Any]
+) -> None:
+    door, worker, fake = market["door"], market["worker"], market["fake"]
+    await door.deliver(
+        event(
+            "p2-optout",
+            "mail.received",
+            2,
+            body="Please opt me out permanently.",
+            lead_id="p2",
+            subject="Unsubscribe",
+            from_person="p2_ops",
+        )
+    )
+    for _ in range(3):
+        await worker.cycle()
+    await door.deliver(
+        event(
+            "p2-colleague",
+            "mail.received",
+            3,
+            body="What does the pilot cost?",
+            lead_id="p2",
+            subject="Pilot",
+            from_person="p2_eng",
+        )
+    )
+    for _ in range(3):
+        await worker.cycle()
+    (noted,) = fake.writes("crm_record_inbound_contact")
+    assert (noted["lead_id"], noted["person_id"]) == ("p2", "p2_eng")
+    people = {p.external_ref: p.contact_state for p in await session.scalars(select(Person))}
+    assert people["p2_ops"] is ContactState.OPTED_OUT and people["p2_eng"] is ContactState.OK
+    replies = list(await session.scalars(select(Task).where(Task.kind == "reply")))
+    assert len(replies) == 1  # the colleague's mail, not the opt-out
+
+
+def test_a_person_is_written_to_by_email_and_never_cold_on_a_phone_channel() -> None:
+    from operator_agent.adapters.simhours.ports import best_channel
+
+    channels = [
+        {
+            "id": "x_wa",
+            "owner": "person:x",
+            "kind": "comms/whatsapp",
+            "mode": "direct",
+            "handle": "+100",
+        },
+        {
+            "id": "x_li",
+            "owner": "person:x",
+            "kind": "comms/linkedin",
+            "mode": "direct",
+            "handle": "x-li",
+        },
+        {
+            "id": "x_email",
+            "owner": "person:x",
+            "kind": "comms/email",
+            "mode": "direct",
+            "handle": "x@x.example",
+        },
+        {
+            "id": "y_wa",
+            "owner": "person:y",
+            "kind": "comms/whatsapp",
+            "mode": "direct",
+            "handle": "+200",
+        },
+    ]
+    assert best_channel(channels, "x")["id"] == "x_email"
+    assert best_channel(channels[:2], "x")["id"] == "x_li"
+    assert best_channel(channels, "y") is None  # only a phone channel: nobody writes there

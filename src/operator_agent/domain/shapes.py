@@ -38,6 +38,8 @@ class PipelineUpdate(Shape):
     reason: str = Field(min_length=1, max_length=1_000)
     # The person who asked to be left alone, when that is what is recorded.
     opted_out_person_ref: str | None = Field(default=None, max_length=200)
+    # A colleague who wrote in on their own after someone else at the team opted out.
+    inbound_person_ref: str | None = Field(default=None, max_length=200)
 
 
 class CallRequest(Shape):

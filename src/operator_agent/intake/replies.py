@@ -13,13 +13,64 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from operator_agent.db.tables import InboundEvent, Person, PipelineEntry, Prospect
-from operator_agent.domain.enums import MemoryScope, PipelineState
+from operator_agent.domain.enums import ContactState, MemoryScope, PipelineState
+from operator_agent.domain.shapes import PipelineUpdate
 from operator_agent.intake.optout import opt_out
 from operator_agent.intake.payloads import InboundMail
 from operator_agent.intake.reader import Intent, ReplyForm
 from operator_agent.intake.steps import Ctx, agent_for, ensure_person, later, queue_task, remember
+from operator_agent.outbox import PipelineDraft, propose
 
 _BEFORE_A_REPLY = (PipelineState.NEW, PipelineState.RESEARCHED, PipelineState.CONTACTED)
+
+
+async def _a_colleague_writes_in(
+    db: AsyncSession, event: InboundEvent, person: Person, prospect: Prospect | None
+) -> None:
+    """Someone at this team asked to be left alone, and now a different person
+    writes in on their own. The opt-out was that person's: this one is answered,
+    and only this one. The team is open again and the market's record is told."""
+    if prospect is None:
+        return
+    someone_left = await db.scalar(
+        select(func.count())
+        .select_from(Person)
+        .where(
+            Person.owner_id == event.owner_id,
+            Person.prospect_id == prospect.id,
+            Person.id != person.id,
+            Person.contact_state == ContactState.OPTED_OUT,
+        )
+    )
+    if not someone_left:
+        return
+    reason = f"{person.name} wrote in independently. Only they are answered."
+    await db.execute(
+        update(PipelineEntry)
+        .where(
+            PipelineEntry.owner_id == event.owner_id,
+            PipelineEntry.prospect_id == prospect.id,
+            PipelineEntry.state == PipelineState.OPTED_OUT,
+        )
+        .values(
+            state=PipelineState.IN_CONVERSATION, reason=reason, state_changed_at=event.virtual_at
+        )
+    )
+    await propose(
+        db,
+        owner_id=event.owner_id,
+        draft=PipelineDraft(
+            update=PipelineUpdate(
+                prospect_ref=prospect.external_ref,
+                state=PipelineState.IN_CONVERSATION,
+                reason=reason,
+                inbound_person_ref=person.external_ref,
+            )
+        ),
+        key_parts=(person.id, "inbound-colleague"),
+        created_by="system",
+        now=event.virtual_at,
+    )
 
 
 async def handle_mail(
@@ -80,6 +131,8 @@ async def handle_mail(
             importance=10,
         )
         return {**result, "outcome": "opted_out", **counts}
+
+    await _a_colleague_writes_in(db, event, person, prospect)
 
     # They answered: the follow-up that was scheduled is no longer the next step.
     await db.execute(

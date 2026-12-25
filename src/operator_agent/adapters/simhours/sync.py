@@ -32,6 +32,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from operator_agent.adapters.simhours.client import WorldClient, unwrap
+from operator_agent.adapters.simhours.ports import best_channel
 from operator_agent.db import unit_of_work
 from operator_agent.db.tables import (
     Approval,
@@ -638,11 +639,11 @@ class MarketSync:
         view = await self._client.call("view")
         personas = [p for p in view.get("personas", []) if isinstance(p, dict)]
         channels = (await self._client.call("world_channel_list")).get("channels", [])
-        handle = {
-            str(c.get("owner", "")).removeprefix("person:"): str(c.get("handle"))
-            for c in channels
-            if c.get("mode") == "direct" and str(c.get("owner", "")).startswith("person:")
-        }
+        handle: dict[str, str] = {}
+        for persona in personas:
+            found = best_channel(list(channels), str(persona.get("id") or ""))
+            if found is not None:
+                handle[str(persona["id"])] = str(found.get("handle"))
         async with unit_of_work(self._sessions) as db:
             if product_id is None:
                 product_id = await db.scalar(

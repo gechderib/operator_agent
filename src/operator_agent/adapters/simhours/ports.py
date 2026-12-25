@@ -130,6 +130,27 @@ class _Port:
             )
 
 
+_NEVER_COLD = ("whatsapp", "sms", "phone")
+
+
+def best_channel(channels: list[dict[str, Any]], person_ref: str) -> dict[str, Any] | None:
+    """A person's direct channel to write on: email first, then LinkedIn.
+    Never a phone channel: the owner's rules forbid cold contact there."""
+    own = [
+        c
+        for c in channels
+        if c.get("mode") == "direct"
+        and str(c.get("owner", "")) == f"person:{person_ref}"
+        and not any(word in str(c.get("kind", "")).lower() for word in _NEVER_COLD)
+    ]
+
+    def rank(channel: dict[str, Any]) -> int:
+        kind = str(channel.get("kind", "")).lower()
+        return 0 if "email" in kind else 1 if "linkedin" in kind else 2
+
+    return min(own, key=rank) if own else None
+
+
 class SimHoursMail(_Port):
     """Mail goes out on the person's own direct channel."""
 
@@ -141,16 +162,30 @@ class SimHoursMail(_Port):
             self._channels = {
                 str(channel.get("handle", "")).lower(): str(channel["id"])
                 for channel in listed.get("channels", [])
-                if channel.get("mode") == "direct" and str(channel.get("owner", "")).startswith("person:")
+                if channel.get("mode") == "direct"
+                and str(channel.get("owner", "")).startswith("person:")
+                and not any(w in str(channel.get("kind", "")).lower() for w in _NEVER_COLD)
             }
         channel = self._channels.get(address.lower())
         if channel is None:
             raise PortRejected("no_channel", "This person has no direct channel in this market.")
         return channel
 
+    async def _channel_of(self, action: OutboxAction | None) -> str | None:
+        """The channel of the person the action is for, by the market's own id."""
+        if action is None or action.person_id is None:
+            return None
+        async with unit_of_work(self._sessions) as db:
+            person = await db.get(Person, action.person_id)
+        if person is None or not person.external_ref:
+            return None
+        listed = await self._client.call("world_channel_list")
+        found = best_channel(list(listed.get("channels", [])), person.external_ref)
+        return str(found["id"]) if found else None
+
     async def send(self, mail: OutboundMail, *, idempotency_key: str) -> Receipt:
-        channel = await self.channel_for(mail.to)
         action = await self._action(idempotency_key)
+        channel = await self._channel_of(action) or await self.channel_for(mail.to)
         claims = list((action.payload or {}).get("claims", [])) if action else []
         args: dict[str, Any] = {
             "channel_id": channel,
@@ -188,6 +223,32 @@ class SimHoursPipeline(_Port):
             )
             if update.state is not PipelineState.OPTED_OUT:
                 return person  # a colleague may still be answered: the team stays open
+        if update.inbound_person_ref:
+            # The market keeps a record of a colleague who writes in on their own
+            # at a team where someone else asked to be left alone.
+            await self._client.call(
+                "crm_record_inbound_contact",
+                {
+                    "lead_id": update.prospect_ref,
+                    "person_id": update.inbound_person_ref,
+                    "note": update.reason[:2000],
+                    "idempotency_key": f"{idempotency_key}:inbound"[:200],
+                },
+            )
+            try:
+                answer = await self._client.call(
+                    "crm_upsert_lead",
+                    {
+                        "lead_id": update.prospect_ref,
+                        "stage": STAGE[update.state],
+                        "reason": update.reason[:2000],
+                        "idempotency_key": idempotency_key,
+                    },
+                )
+            except PortRejected:
+                # The market may keep the team's stage as it is. The contact is recorded.
+                return Receipt(ref=idempotency_key)
+            return _receipt(answer, idempotency_key)
         if await self._behind(update):
             # Two records can leave in either order. The market's never goes back.
             return Receipt(ref=idempotency_key, repeat=True)
