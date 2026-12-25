@@ -11,7 +11,7 @@ import logging
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from operator_agent.adapters.mcp_client import McpClient, McpError
@@ -91,6 +91,8 @@ class WorldClient:
             await mcp.start()
             answer = await mcp.call(tool, args or {})
         except McpError as error:
+            if error.code == "run_ended":
+                await self._close_the_run()
             if _unavailable(error.code, error.status):
                 raise PortUnavailable(f"{tool}: {error.code or error.status}") from error
             raise PortRejected(error.code or "refused", str(error)[:300]) from error
@@ -98,6 +100,18 @@ class WorldClient:
             self._mcp = None  # a fresh connection next time
             raise PortUnavailable(f"{tool}: {type(error).__name__}") from error
         return unwrap(tool, answer)
+
+    async def _close_the_run(self) -> None:
+        """The world says the run is over. It is closed here too, so nothing
+        more is thought about or sent for it, whether or not a stop arrived."""
+        async with unit_of_work(self._sessions) as db:
+            await db.execute(
+                update(RunSession)
+                .where(RunSession.owner_id == self._owner_id, RunSession.state == SessionState.OPEN)
+                .values(state=SessionState.ENDED)
+            )
+        self._mcp = None
+        log.info("the world reports the run has ended; it is closed here")
 
     async def aclose(self) -> None:
         if self._mcp is not None:
