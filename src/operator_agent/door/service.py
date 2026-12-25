@@ -12,15 +12,25 @@ run twice.
 
 from __future__ import annotations
 
+import asyncio
+import time
 from importlib.metadata import PackageNotFoundError, version
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from operator_agent.db import unit_of_work
-from operator_agent.db.tables import InboundEvent, OutboxAction, RunSession
-from operator_agent.domain.enums import EventStatus, ModelRoute, OutboxStatus, SessionState
+from operator_agent.db.tables import InboundEvent, OutboxAction, RunSession, Task
+from operator_agent.domain.enums import (
+    URGENT_TASKS,
+    EventStatus,
+    Mode,
+    ModelRoute,
+    OutboxStatus,
+    SessionState,
+    TaskStatus,
+)
 from operator_agent.door.shapes import (
     KNOWN_KINDS,
     Deliver,
@@ -208,6 +218,69 @@ class FrontDoor:
             # Events can arrive out of order; the run's clock only moves forward.
             run.virtual_now = later(run.virtual_now, request.virtual_now)
             return answer
+
+    async def settled(self) -> bool:
+        """True when nothing an event started is still on its way: every event
+        handled, no reply or order task waiting, nothing ready to leave."""
+        async with unit_of_work(self._sessions) as db:
+            run = await self._current_run(db)
+            if run is None or run.state is not SessionState.OPEN:
+                return True
+            events = await db.scalar(
+                select(func.count())
+                .select_from(InboundEvent)
+                .where(
+                    InboundEvent.run_id == run.run_id,
+                    InboundEvent.status.in_((EventStatus.RECEIVED, EventStatus.PROCESSING)),
+                )
+            )
+            tasks = await db.scalar(
+                select(func.count())
+                .select_from(Task)
+                .where(
+                    Task.owner_id == run.owner_id,
+                    Task.kind.in_(URGENT_TASKS),
+                    or_(
+                        Task.status == TaskStatus.CLAIMED,
+                        and_(Task.status == TaskStatus.QUEUED, Task.due_at <= run.virtual_now),
+                    ),
+                )
+            )
+            leaving = await db.scalar(
+                select(func.count())
+                .select_from(OutboxAction)
+                .where(
+                    OutboxAction.owner_id == run.owner_id,
+                    OutboxAction.status.in_(
+                        (OutboxStatus.PROPOSED, OutboxStatus.READY, OutboxStatus.SENDING)
+                    ),
+                    or_(
+                        OutboxAction.not_before.is_(None),
+                        OutboxAction.not_before <= run.virtual_now,
+                    ),
+                )
+            )
+            return not (events or tasks or leaving)
+
+    async def wait_until_settled(self, limit_s: float, *, every_s: float = 0.5) -> bool:
+        """Hold for at most ``limit_s`` while the work finishes. The answer to
+        the event is the same either way; only its moment changes."""
+        until = time.monotonic() + limit_s
+        quiet = 0
+        while time.monotonic() < until:
+            # Twice in a row: a task that just finished may have queued another.
+            quiet = quiet + 1 if await self.settled() else 0
+            if quiet >= 2:
+                return True
+            await asyncio.sleep(every_s)
+        return False
+
+    @property
+    def hold_s(self) -> float:
+        """How long an event's answer may be held. Only when agents act in a market."""
+        s = self._settings
+        acting = s.mode is Mode.SIMHOURS and s.simhours_acts and s.models_enabled
+        return s.deliver_hold_s if acting else 0.0
 
     def _judge_event(self, request: Deliver, run: RunSession) -> tuple[DeliverAnswer, EventStatus]:
         if run.state is not SessionState.OPEN:

@@ -231,3 +231,8 @@ class ContextSource(StrEnum):
     APPROVED_ORDER = "approved_order"
     ORDER_STATUS = "order_status"
     TASK = "task"
+
+
+# Task kinds a person or the owner is waiting on. They run before planning and
+# research, and an event's answer is held until they are done.
+URGENT_TASKS = ("reply", "rebook_call", "prepare_order", "approval_decided", "owner_changed")

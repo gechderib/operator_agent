@@ -39,7 +39,7 @@ from operator_agent.outbox import control, effective, trace
 from operator_agent.outbox.drafts import ApprovalDraft, Draft, MailDraft, read_draft
 from operator_agent.outbox.policy import Facts, Recipient, Verdict, check
 from operator_agent.outbox.propose import propose
-from operator_agent.registries import Registries
+from operator_agent.registries import Product, Registries
 
 # Which tool an agent must hold to have proposed each kind of action.
 TOOL_FOR: dict[ActionType, ToolName | None] = {
@@ -98,6 +98,21 @@ def _tool_tier(registries: Registries, action: OutboxAction) -> PolicyTier | Non
     return tier
 
 
+def _owner_decides_exceptions_only(
+    tier: PolicyTier | None, action: OutboxAction, product: Product | None
+) -> PolicyTier | None:
+    """Some owners decide only exceptions: for their products an order's tool
+    acts and tells. The rules on price, discount and capacity still apply."""
+    if (
+        tier is PolicyTier.WAIT_FOR_OWNER
+        and action.action_type is ActionType.SUBMIT_ORDER
+        and product is not None
+        and product.offer.order_approval == "exceptions"
+    ):
+        return PolicyTier.ACT_AND_TELL
+    return tier
+
+
 async def gather_facts(
     db: AsyncSession, registries: Registries, action: OutboxAction, draft: Draft, now: datetime
 ) -> Facts:
@@ -126,7 +141,7 @@ async def gather_facts(
     return Facts(
         now=now,
         source=action.source,
-        tool_tier=_tool_tier(registries, action),
+        tool_tier=_owner_decides_exceptions_only(_tool_tier(registries, action), action, product),
         recipient=await _recipient(db, action),
         prospect_known=action.prospect_id is not None,
         product=product,

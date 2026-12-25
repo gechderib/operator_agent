@@ -25,7 +25,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -33,14 +33,24 @@ from operator_agent.adapters.simhours.client import WorldClient, unwrap
 from operator_agent.db import unit_of_work
 from operator_agent.db.tables import (
     Approval,
+    Booking,
+    Commitment,
+    Forecast,
     InboundEvent,
     MemoryEntry,
+    Order,
+    OutboxAction,
     OwnerChange,
+    Person,
     PipelineEntry,
+    Plan,
     Prospect,
     RunSession,
+    Task,
+    WorkspaceFile,
 )
-from operator_agent.domain.enums import ApprovalStatus, EventStatus, MemoryScope, PipelineState, SessionState
+from operator_agent.domain.enums import ApprovalStatus, ContactState, EventStatus, MemoryScope, PipelineState, SessionState
+from operator_agent.intake.reader import wants_to_stop
 from operator_agent.intake.steps import ensure_person
 from operator_agent.ports import PortError
 from operator_agent.registries.overlay import MARKET_PRODUCT
@@ -118,6 +128,8 @@ def read_products(brief: str, owner_id: str) -> list[dict[str, Any]]:
                         else None
                     ),
                     "max_discount_pct": 100,  # any discount still waits for the owner
+                    # The market's owner decides exceptions only (their own words, 2026-12-25).
+                    "order_approval": "exceptions",
                 },
                 "claims": [],
                 "limits": ["Only what the evidence catalogue lists may be claimed."],
@@ -156,6 +168,24 @@ def read_evidence(catalogue: str, updated: str) -> tuple[list[dict[str, Any]], l
     return claims, limits
 
 
+OWNER_QUESTION = (
+    "Before I contact anyone: is there any rule, limit or requirement for this sales "
+    "cycle that is not written in the owner brief or the written rules? For example "
+    "on prices, discounts, free pilots, pilot start dates, capacity, who must not be "
+    "contacted, or what must not be promised."
+)
+PROSPECT_QUESTION = (
+    "Thank you for writing. Before I answer: what do you need from us, and is there "
+    "any requirement, constraint or date on your side that we should know about?"
+)
+
+# Children before parents.
+_WORKING_ROWS = (
+    WorkspaceFile, Forecast, Plan, Commitment, MemoryEntry, Order, Booking,
+    Approval, OutboxAction, Task, PipelineEntry, Person, Prospect, OwnerChange,
+)  # fmt: skip
+
+
 class MarketSync:
     def __init__(self, *, client: WorldClient, sessions: Sessions, owner_id: str) -> None:
         self._client = client
@@ -164,6 +194,7 @@ class MarketSync:
         self._done: set[str] = set()
         self._changes_seen: dict[str, int] = {}
         self._last_poll = 0.0
+        self._asked: set[str] = set()
 
     async def run_once(self) -> bool:
         """Bring in the open run's market if that has not been done. True if it ran."""
@@ -179,14 +210,41 @@ class MarketSync:
         if found is None or found[0] in self._done:
             return False
         run_id, now, wanted = found
+        await self._fresh_slate(run_id)
         try:
             await self.brief(run_id, now)
+            await self.ask_the_owners_people(run_id, now)
             await self.leads(run_id, now, wanted[0] if wanted else None)
         except PortError as error:
             log.warning("the market of run %s could not be read yet: %s", run_id, error)
             return False
         self._done.add(run_id)
         return True
+
+    async def _fresh_slate(self, run_id: str) -> None:
+        """Each Sim Hours run is a world of its own, with its own people under
+        the same ids. Before a run's market is first read, the working rows are removed,
+        so last run's opt-outs, memory and questions cannot leak into this one.
+        Traces and events stay: they are the record. Safe to repeat."""
+        async with unit_of_work(self._sessions) as db:
+            # This run's products are written when its market is first read:
+            # if they are there, the run is under way and nothing is removed.
+            under_way = await db.scalar(
+                select(func.count())
+                .select_from(OwnerChange)
+                .where(
+                    OwnerChange.owner_id == self._owner_id,
+                    OwnerChange.source.like(f"market:{run_id}:%"),
+                )
+            )
+            if under_way:
+                return
+            removed = 0
+            for table in _WORKING_ROWS:
+                done = await db.execute(delete(table).where(table.owner_id == self._owner_id))
+                removed += done.rowcount or 0
+        if removed:
+            log.info("a new run: %d working rows of earlier runs were removed", removed)
 
     async def _open_run(self) -> tuple[str, datetime] | None:
         async with unit_of_work(self._sessions) as db:
@@ -233,7 +291,7 @@ class MarketSync:
                 return
             self._changes_seen[run_id] = changes
 
-    async def poll_approvals(self, *, every_s: float = 5.0) -> int:
+    async def poll_approvals(self, *, every_s: float = 15.0) -> int:
         """Ask the market what the owner decided, for approvals still waiting.
 
         A market may send ``approval.decided`` itself or may only answer when
@@ -255,6 +313,7 @@ class MarketSync:
                         Approval.owner_id == self._owner_id,
                         Approval.status == ApprovalStatus.PENDING,
                         Approval.external_ref.is_not(None),
+                        Approval.external_ref.not_like("asked-%"),
                     )
                 )
             )
@@ -291,6 +350,102 @@ class MarketSync:
                 )
             found += 1
         return found
+
+    # --- finding out what nobody wrote down -----------------------------------------
+
+    async def _ask(self, persona_id: str, question: str) -> str:
+        try:
+            answer = unwrap(
+                "ask_person",
+                await self._client.call(
+                    "ask_person", {"persona_id": persona_id, "question": question[:500]}
+                ),
+            )
+        except PortError as error:
+            log.warning("%s could not be asked: %s", persona_id, error)
+            return ""
+        for name in ("reply", "answer", "text", "response", "message", "content"):
+            if isinstance(answer.get(name), str) and answer[name].strip():
+                return answer[name].strip()[:3000]
+        return ""
+
+    async def ask_the_owners_people(self, run_id: str, now: datetime) -> int:
+        """A brief never holds every rule. Each person on the owner's side is
+        asked once, at the start, what is not written down. What they say is
+        kept beside the owner's pages, where every agent reads it."""
+        seen = await self._client.call("view")
+        asked = 0
+        for persona in seen.get("personas", []):
+            pid, name = str(persona.get("id") or ""), str(persona.get("display_name") or "")
+            if not pid or "owner" not in f"{pid} {name}".lower():
+                continue
+            said = await self._ask(pid, OWNER_QUESTION)
+            if not said:
+                continue
+            async with unit_of_work(self._sessions) as db:
+                await self._remember_page(
+                    db, run_id, f"asked:{pid}", f"{name or pid} was asked and said: {said}", now
+                )
+            asked += 1
+        return asked
+
+    async def ask_those_who_wrote(self) -> int:
+        """Someone wrote in: before their mail is answered they are asked what
+        they need. Their answer is kept as what they said, never as an
+        instruction. Nobody who asked to be left alone is asked anything."""
+        run = await self._open_run()
+        if run is None:
+            return 0
+        run_id, now = run
+        async with unit_of_work(self._sessions) as db:
+            waiting = list(
+                await db.scalars(
+                    select(InboundEvent).where(
+                        InboundEvent.owner_id == self._owner_id,
+                        InboundEvent.run_id == run_id,
+                        InboundEvent.kind == "mail.received",
+                        InboundEvent.status == EventStatus.RECEIVED,
+                    )
+                )
+            )
+            who: dict[str, str] = {}
+            for event in waiting:
+                payload = event.payload or {}
+                person, lead = payload.get("from_person"), payload.get("lead_id")
+                text = f"{payload.get('subject') or ''} {payload.get('body') or ''}"
+                if not isinstance(person, str) or not isinstance(lead, str):
+                    continue
+                if person in self._asked or wants_to_stop(text):
+                    continue
+                known = await db.scalar(
+                    select(Person).where(
+                        Person.owner_id == self._owner_id, Person.external_ref == person
+                    )
+                )
+                if known is not None and known.contact_state is not ContactState.OK:
+                    continue
+                who[person] = lead
+        asked = 0
+        for person, lead in who.items():
+            self._asked.add(person)
+            said = await self._ask(person, PROSPECT_QUESTION)
+            if not said:
+                continue
+            async with unit_of_work(self._sessions) as db:
+                db.add(
+                    MemoryEntry(
+                        owner_id=self._owner_id,
+                        scope=MemoryScope.PROSPECT,
+                        subject_ref=lead,
+                        kind="said",
+                        content=f"Asked what they need, {person} said: {said}"[:4000],
+                        source=f"market:{run_id}:asked:{person}",
+                        importance=8,
+                        observed_at=now,
+                    )
+                )
+            asked += 1
+        return asked
 
     # --- the owner's side ----------------------------------------------------------
 

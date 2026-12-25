@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -30,6 +30,9 @@ class Offer(Entry):
     price_usd: Decimal = Field(ge=0)
     pilot: Pilot | None = None
     max_discount_pct: int = Field(ge=0, le=100)
+    # always: every pilot order waits for the owner. exceptions: an order at the
+    # price in force goes ahead and the owner is told; a discount still waits.
+    order_approval: Literal["always", "exceptions"] = "always"
 
 
 class Evidence(Entry):

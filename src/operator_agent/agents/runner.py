@@ -8,6 +8,7 @@ so a stop also stops the agents from thinking.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from operator_agent.agents.executor import Executor, OverBudget
 from operator_agent.db import unit_of_work
 from operator_agent.db.tables import PipelineEntry, RunSession, Task
-from operator_agent.domain.enums import PipelineState, SessionState, TaskStatus
+from operator_agent.domain.enums import URGENT_TASKS, PipelineState, SessionState, TaskStatus
 from operator_agent.models import ModelUnavailable, Router
 from operator_agent.outbox import control
 
@@ -43,11 +44,14 @@ class TaskRunner:
         executor: Executor,
         router: Router,
         max_attempts: int = 2,
+        parallel: bool = False,
     ) -> None:
         self._sessions = sessions
         self._executor = executor
         self._router = router
         self._max_attempts = max_attempts
+        # Tasks of one round side by side: each has its own database session.
+        self._parallel = parallel
 
     async def recover(self, owner_id: str) -> int:
         """Tasks that were running when the process stopped go back in the
@@ -65,6 +69,14 @@ class TaskRunner:
         if not self._router.ready:
             return report  # no model: nothing is claimed and nothing is counted
         tried: set[Any] = set()
+        if self._parallel:
+            for _ in range(limit):
+                task_id = await self._claim(owner_id, tried)
+                if task_id is None:
+                    break
+                tried.add(task_id)
+            await asyncio.gather(*(self._run(task_id, report) for task_id in tried))
+            return report
         for _ in range(limit):
             task_id = await self._claim(owner_id, tried)
             if task_id is None:
@@ -90,7 +102,7 @@ class TaskRunner:
                     Task.status == TaskStatus.QUEUED,
                     Task.due_at <= now,
                 )
-                .order_by(Task.due_at, Task.created_at)
+                .order_by(Task.kind.not_in(URGENT_TASKS), Task.due_at, Task.created_at)
                 .limit(1)
                 .with_for_update(skip_locked=True)
             )

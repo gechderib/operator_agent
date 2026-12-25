@@ -11,17 +11,32 @@ from our own database by the action's key. Nothing is guessed from text.
 
 from __future__ import annotations
 
+import json
 import re
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from operator_agent.adapters.simhours.client import WorldClient
 from operator_agent.db import unit_of_work
-from operator_agent.db.tables import Approval, OutboxAction, Person, Prospect
-from operator_agent.domain.enums import ApprovalStatus, OrderStatus, PipelineState
+from operator_agent.db.tables import (
+    Approval,
+    InboundEvent,
+    OutboxAction,
+    Person,
+    Prospect,
+    RunSession,
+)
+from operator_agent.domain.enums import (
+    ApprovalStatus,
+    EventStatus,
+    OrderStatus,
+    PipelineState,
+    SessionState,
+)
 from operator_agent.domain.shapes import (
     ApprovalRequest,
     CallRequest,
@@ -190,6 +205,7 @@ class SimHoursApprovals(_Port):
     written decisions. Everything else goes to the owner's approval channel."""
 
     _channel: str | None = None
+    _personas: dict[str, str] | None = None
 
     async def _owner_channel(self) -> str:
         if self._channel is None:
@@ -220,6 +236,8 @@ class SimHoursApprovals(_Port):
                 },
             )
             return _receipt(answer, idempotency_key)
+        if request.kind not in ("pilot-order", "discount"):
+            return await self._ask(request, idempotency_key)
         order = action.get("order") if isinstance(action.get("order"), dict) else {}
         amount = cents(Decimal(str(order["price_usd"]))) if order.get("price_usd") else 0
         answer = await self._client.call(
@@ -233,6 +251,84 @@ class SimHoursApprovals(_Port):
             },
         )
         return _receipt(answer, idempotency_key)
+
+    async def _people(self) -> dict[str, str]:
+        if self._personas is None:
+            seen = await self._client.call("view")
+            self._personas = {
+                str(p.get("id")): str(p.get("display_name") or "")
+                for p in seen.get("personas", [])
+                if isinstance(p, dict) and p.get("id")
+            }
+        return self._personas
+
+    async def _whom(self, question: str) -> str | None:
+        """The owner's side has people: money questions go to finance, dates
+        and capacity to operations, anything else to the owner."""
+        people = await self._people()
+        ours = {i: n for i, n in people.items() if "owner" in i.lower() or "owner" in n.lower()}
+        if not ours:
+            return None
+        text = question.lower()
+
+        def first(*words: str) -> str | None:
+            return next((i for i in ours if any(w in i.lower() for w in words)), None)
+
+        if re.search(r"discount|price|\$|budget|invoice|free", text) and first("finance"):
+            return first("finance")
+        if re.search(r"start|week|date|capacity|when|schedule", text) and first("ops"):
+            return first("ops")
+        plain = [i for i in ours if not re.search(r"ops|finance", i.lower())]
+        return (plain or list(ours))[0]
+
+    async def _ask(self, request: ApprovalRequest, idempotency_key: str) -> Receipt:
+        """The approval channel decides exceptions only, so a plain question is
+        put to the person. Their words come back as the decision's note, by
+        the same road as any decision."""
+        ref = f"asked-{idempotency_key}"[:200]
+        whom = await self._whom(request.summary)
+        said = ""
+        if whom is not None:
+            answer = await self._client.call(
+                "ask_person", {"persona_id": whom, "question": request.summary[:2000]}
+            )
+            said = next(
+                (
+                    str(answer[name])
+                    for name in ("answer", "reply", "text", "response", "message", "content")
+                    if isinstance(answer.get(name), str) and answer[name].strip()
+                ),
+                "",
+            ) or json.dumps({k: v for k, v in answer.items() if not k.startswith("_")})[:1500]
+        async with unit_of_work(self._sessions) as db:
+            run = await db.scalar(
+                select(RunSession).where(
+                    RunSession.owner_id == self._owner_id, RunSession.state == SessionState.OPEN
+                )
+            )
+            if run is not None:
+                await db.execute(
+                    insert(InboundEvent)
+                    .values(
+                        owner_id=self._owner_id,
+                        run_id=run.run_id,
+                        event_id=f"answer:{ref}"[:200],
+                        kind="approval.decided",
+                        virtual_at=run.virtual_now,
+                        payload={
+                            "approval_id": ref,
+                            "status": "approved" if said else "rejected",
+                            "note": (f"{whom} answered: {said}" if said else "Nobody could be asked.")[
+                                :1000
+                            ],
+                        },
+                        status=EventStatus.RECEIVED,
+                    )
+                    .on_conflict_do_nothing(
+                        index_elements=[InboundEvent.run_id, InboundEvent.event_id]
+                    )
+                )
+        return Receipt(ref=ref)
 
     async def _subject(self, waiting: OutboxAction | None) -> tuple[str | None, str | None]:
         """The lead and product an approval request is about."""

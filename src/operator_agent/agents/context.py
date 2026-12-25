@@ -185,7 +185,7 @@ async def _owner_rules(env: Env) -> str:
 async def _role(env: Env) -> str:
     goal = env.run.goal_text if env.run else env.owner.goal.text
     return env.agent.instructions.format(
-        owner_name=env.owner.name,
+        owner_name=(env.run.client_name if env.run and env.run.client_name else env.owner.name),
         owner_voice=env.owner.voice,
         product_name=env.product.name if env.product else "the owner's products",
         goal=goal,

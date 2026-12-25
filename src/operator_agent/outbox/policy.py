@@ -295,7 +295,8 @@ def _order(case: _Case, draft: OrderDraft, owner: Owner, facts: Facts) -> None:
     if product.status is not ProductStatus.LIVE:
         case.never("product_not_live", f"{product.id} is not on sale.")
 
-    case.wait("pilot-order", "order_needs_owner", "A pilot order waits for the owner.", "R10")
+    if product.offer.order_approval == "always":
+        case.wait("pilot-order", "order_needs_owner", "A pilot order waits for the owner.", "R10")
     _discount(case, draft.discount_pct, owner, product)
 
     pilot = product.offer.pilot

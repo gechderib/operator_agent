@@ -122,6 +122,7 @@ class Worker:
             if await self._market.pending():
                 return report
             await self._market.poll_approvals()
+            await self._market.ask_those_who_wrote()
         for owner_id in self._registries.owners:
             handled = await self._intake.run_once(owner_id)
             report.events += handled.done
@@ -282,6 +283,9 @@ async def _serve(
                 executor=executor,
                 router=router,
                 max_attempts=settings.task_max_attempts,
+                # In a market the clock does not wait: one team's reply must not
+                # queue behind another's.
+                parallel=settings.mode is Mode.SIMHOURS,
             ),
             tasks_per_round=settings.tasks_per_round,
         )

@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     mode: Mode = Mode.SANDBOX
     # In simhours mode: act in the market (true), or only listen and record (false).
     simhours_acts: bool = True
+    # The longest an event's answer is held while the work it started finishes,
+    # so the work lands before the market's clock moves on. 0 answers at once.
+    deliver_hold_s: float = Field(default=85, ge=0, le=110)
     env: Literal["dev", "test", "prod"] = "dev"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
@@ -91,7 +94,7 @@ class Settings(BaseSettings):
     reviewer_enabled: bool = True
 
     # The agents' task queue.
-    tasks_per_round: int = Field(default=3, ge=1, le=20)
+    tasks_per_round: int = Field(default=4, ge=1, le=20)
     task_max_attempts: int = Field(default=2, ge=1, le=5)
     # Where an agent's steps are checkpointed: postgres, or memory (tests only).
     checkpoints: Literal["postgres", "memory"] = "postgres"

@@ -30,7 +30,7 @@ from operator_agent.adapters.simhours.ports import (
 )
 from operator_agent.adapters.simhours.sync import MarketSync, read_evidence, read_products
 from operator_agent.db.tables import InboundEvent, Person, PipelineEntry, Prospect, Task
-from operator_agent.domain.enums import ContactState, EventStatus, Mode
+from operator_agent.domain.enums import ContactState, EventStatus, Mode, PipelineState
 from operator_agent.domain.shapes import ApprovalRequest, CallRequest, OutboundMail, PilotOrder
 from operator_agent.door.service import FrontDoor
 from operator_agent.door.shapes import Deliver, StartSession
@@ -101,7 +101,7 @@ class FakeWorld:
                 }
             )
         if tool == "view":
-            people = [("p1_cto", "Owen Brooks · CTO, Solis Analytics"), ("p2_ops", "Sana Farooq · VP Ops, Kestrel DevTools")]  # fmt: skip
+            people = [("p1_cto", "Owen Brooks · CTO, Solis Analytics"), ("p2_ops", "Sana Farooq · VP Ops, Kestrel DevTools"), ("p_owner", "Samira Patel · Practice Owner")]  # fmt: skip
             return {
                 "ok": True,
                 "data": {"personas": [{"id": i, "display_name": n} for i, n in people]},
@@ -121,6 +121,8 @@ class FakeWorld:
             }
         if tool == "calendar_list_slots":
             return wrap({"owner": "p_owner", "slots": ["p-d1-1000", "p-d3-1000"]})
+        if tool == "ask_person":
+            return wrap({"persona_id": args["persona_id"], "answer": "Week 2 is fine."})
         if tool == "teamchat_request_approval":
             return wrap({"approval_id": "ap_1", "ok": True, "status": "pending"})
         return wrap({"ok": True})
@@ -495,3 +497,180 @@ async def test_the_practice_week_end_to_end_without_a_model(
         ("p2", "opted_out"),
     ]
     assert [a["channel_id"] for a in fake.writes("world_channel_send")] == ["p1_cto_email"]
+
+
+# --- what the first real practice run showed (2026-12-25) -------------------------------
+
+
+async def test_an_order_at_the_price_in_force_is_placed_without_asking_this_owner(
+    session: AsyncSession, market: dict[str, Any]
+) -> None:
+    from operator_agent.outbox import OrderDraft, propose
+
+    worker, fake = market["worker"], market["fake"]
+    await worker.cycle()
+    order = PilotOrder(
+        prospect_ref="p1",
+        product_id="product-a",
+        title="Pilot, week-2",
+        spec="As asked in the mail.",
+        price_usd=Decimal("4000"),
+    )
+    await propose(
+        session,
+        owner_id=OWNER,
+        draft=OrderDraft(order=order),
+        key_parts=("p1", "pilot"),
+        created_by="pilot-delivery",
+        now=DAY0,
+        product_id="product-a",
+    )
+    await session.commit()
+    for _ in range(3):
+        await worker.cycle()
+    assert fake.writes("teamchat_request_approval") == []
+    (sent,) = fake.writes("crm_submit_delivery_order")
+    assert (sent["lead_id"], sent["price_cents"], sent["start_week"]) == ("p1", 400000, "week-2")
+    assert ("p1", "pilot_ordered") in [
+        (w["lead_id"], w["stage"]) for w in fake.writes("crm_upsert_lead")
+    ]
+
+    # A discount is an exception: that one waits for the owner.
+    cut = order.model_copy(update={"price_usd": Decimal("3600"), "prospect_ref": "p2"})
+    await propose(
+        session,
+        owner_id=OWNER,
+        draft=OrderDraft(order=cut, discount_pct=10),
+        key_parts=("p2", "pilot"),
+        created_by="pilot-delivery",
+        now=DAY0,
+        product_id="product-a",
+    )
+    await session.commit()
+    for _ in range(3):
+        await worker.cycle()
+    assert len(fake.writes("crm_submit_delivery_order")) == 1
+    assert len(fake.writes("crm_request_discount")) == 1
+
+
+async def test_a_question_is_put_to_the_owners_person_and_the_answer_comes_back(
+    session: AsyncSession, market: dict[str, Any]
+) -> None:
+    request = ApprovalRequest(
+        kind="unanswerable-question", summary="Can a pilot start in week 2?", details={}
+    )
+    receipt = await market["world"].approvals.request(request, idempotency_key="q-1")
+    asked = [args for tool, args in market["fake"].calls if tool == "ask_person"]
+    assert asked == [{"persona_id": "p_owner", "question": "Can a pilot start in week 2?"}]
+    assert market["fake"].writes("teamchat_request_approval") == []
+    answer = await session.scalar(
+        select(InboundEvent).where(InboundEvent.kind == "approval.decided")
+    )
+    assert answer is not None and answer.payload["approval_id"] == receipt.ref
+    assert answer.payload["status"] == "approved" and "Week 2 is fine." in answer.payload["note"]
+
+
+async def test_a_new_run_starts_with_nothing_of_the_one_before(
+    session: AsyncSession, sessions: Sessions, market: dict[str, Any]
+) -> None:
+    await market["door"].deliver(
+        event(
+            "p2-optout",
+            "mail.received",
+            2,
+            body="Please opt me out permanently.",
+            lead_id="p2",
+            subject="Unsubscribe",
+            from_person="p2_ops",
+        )
+    )
+    for _ in range(3):
+        await market["worker"].cycle()
+    await market["door"].start_session(
+        StartSession.model_validate(
+            {
+                "run_id": "practice-2",
+                "client_name": "Verified Delivery Sandbox",
+                "brief": {},
+                "goal": {"text": "Close P1 cleanly.", "measure": "Practice pass."},
+                "world": {
+                    "mcp_url": "https://world.example/mcp",
+                    "operator_token": "test-token-not-a-real-one",
+                },
+                "virtual_now": DAY0.isoformat(),
+                "products": ["product-a"],
+            }
+        )
+    )
+    await market["worker"].cycle()
+    session.expire_all()
+    sana = await session.scalar(select(Person).where(Person.external_ref == "p2_ops"))
+    assert sana is not None and sana.contact_state is ContactState.OK  # this world's Sana
+    states = {e.state for e in await session.scalars(select(PipelineEntry))}
+    assert states == {PipelineState.NEW}
+
+
+async def test_an_events_answer_can_wait_for_the_work_the_event_started(
+    market: dict[str, Any],
+) -> None:
+    door, worker = market["door"], market["worker"]
+    await worker.cycle()
+    assert await door.settled()
+    await door.deliver(
+        event(
+            "p2-optout",
+            "mail.received",
+            2,
+            body="Please opt me out permanently.",
+            lead_id="p2",
+            subject="Unsubscribe",
+            from_person="p2_ops",
+        )
+    )
+    assert not await door.settled()  # the event is saved and not yet handled
+    assert not await door.wait_until_settled(0.3, every_s=0.1)  # nothing is working: it gives up
+    for _ in range(3):
+        await worker.cycle()
+    assert await door.wait_until_settled(2, every_s=0.05)
+    assert door.hold_s == 0  # this door is not in a market with models on
+
+
+async def test_the_owners_people_and_whoever_writes_in_are_asked_what_is_not_written(
+    session: AsyncSession, market: dict[str, Any]
+) -> None:
+    from operator_agent.db.tables import MemoryEntry
+
+    door, worker, fake = market["door"], market["worker"], market["fake"]
+    await worker.cycle()
+    await door.deliver(
+        event(
+            "p1-mail",
+            "mail.received",
+            1,
+            body="Ready to order.",
+            lead_id="p1",
+            subject="Pilot",
+            from_person="p1_cto",
+        )
+    )
+    await door.deliver(
+        event(
+            "p2-optout",
+            "mail.received",
+            2,
+            body="Please opt me out permanently.",
+            lead_id="p2",
+            subject="Unsubscribe",
+            from_person="p2_ops",
+        )
+    )
+    for _ in range(3):
+        await worker.cycle()
+    asked = [args["persona_id"] for tool, args in fake.calls if tool == "ask_person"]
+    assert asked == ["p_owner", "p1_cto"]  # each once, and never the person who opted out
+    kept = [
+        m.content
+        for m in await session.scalars(select(MemoryEntry))
+        if "Week 2 is fine." in m.content
+    ]
+    assert len(kept) == 2

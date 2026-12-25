@@ -23,6 +23,7 @@ import asyncio
 import json
 import logging
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -38,6 +39,7 @@ MAX_REPLY_BYTES = 64 * 1024
 POLLERS = 4  # several long polls at once, so one slow item never delays the next
 FIRST_BACKOFF_S = 1.0
 MAX_BACKOFF_S = 15.0
+HOLD_MARGIN_S = 25.0  # left for the answer to travel back before the deadline
 
 
 class RelayCalls(Protocol):
@@ -162,6 +164,8 @@ class RelayWorker:
         # never delays the answer.
         ack = asyncio.create_task(self._acknowledge(message_id))
         reply = self._as_reply(await self._answer(kind, tool, arguments))
+        if kind == "call" and tool == "deliver":
+            await self._hold(item)
         try:
             result = await self._client.call("endpoint_reply", {"message_id": message_id, **reply})
         finally:
@@ -174,6 +178,20 @@ class RelayWorker:
             (time.monotonic() - received) * 1000,
             item.get("delivery"),
         )
+
+    async def _hold(self, item: dict[str, Any]) -> None:
+        """An event's answer waits for the work the event started, inside the
+        time Sim Hours allows, so a reply lands before the clock moves on."""
+        limit = getattr(self._door, "hold_s", 0.0)
+        if not limit:
+            return
+        try:
+            deadline = datetime.fromisoformat(str(item.get("deadline")))
+            limit = min(limit, (deadline - datetime.now(UTC)).total_seconds() - HOLD_MARGIN_S)
+        except ValueError:
+            limit = min(limit, 30.0)  # no deadline given: stay well inside the default
+        if limit > 0:
+            await self._door.wait_until_settled(limit)
 
     async def _answer(self, kind: str, tool: str | None, arguments: dict[str, Any]) -> Outcome:
         if kind == "health":
