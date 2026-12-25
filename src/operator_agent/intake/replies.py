@@ -193,7 +193,7 @@ async def handle_mail(
             "event": str(event.id),
         },
     )
-    if form.intent is Intent.WANTS_PILOT or form.wants_pilot:
+    if form.wants_pilot:
         # They said yes. The order is prepared at once; it still waits for the owner.
         orderer = agent_for(ctx.registries, "task:prepare_order")
         if orderer is not None:
@@ -202,7 +202,7 @@ async def handle_mail(
                 event,
                 kind="prepare_order",
                 agent=orderer,
-                dedupe_key=f"prepare-order:{person.prospect_id}",
+                dedupe_key=f"prepare-order:{person.prospect_id}:{event.event_id}",
                 prospect_id=person.prospect_id,
                 person_id=person.id,
                 # What they said, as a form: the order is written from this, not

@@ -25,6 +25,9 @@ class Approves(Entry):
 
     kinds: tuple[EntryId, ...] = Field(min_length=1)
     max_discount_pct: int = Field(ge=0, le=100)
+    # Teams with fewer people than this need the owner's written yes before an
+    # order, and are not written to first. 0: no such rule.
+    small_team_under: int = Field(default=0, ge=0, le=100_000)
 
 
 class OutreachLimits(Entry):

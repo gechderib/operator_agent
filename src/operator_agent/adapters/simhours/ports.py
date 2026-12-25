@@ -101,6 +101,51 @@ _REF_NAMES = (
 )  # fmt: skip
 
 
+# Questions one person on the owner's side is asked in a run, after the start.
+QUESTIONS_EACH = 2
+
+
+_SLOT = re.compile(r"d(?P<day>\d+)-(?P<time>\d{3,4})$")
+
+
+def soonest(slots: list[str], day: int | None) -> list[str]:
+    """Slots named by day and time ("d5-1400"), the nearest still ahead first.
+    A market lists them in no order of time and keeps days already gone. Slots
+    it names another way keep the order they came in, after the ones understood."""
+    known = [(m, slot) for slot in slots if (m := _SLOT.search(slot))]
+    other = [slot for slot in slots if not _SLOT.search(slot)]
+    when = sorted(known, key=lambda pair: (int(pair[0]["day"]), int(pair[0]["time"])))
+    ahead = [slot for m, slot in when if day is None or int(m["day"]) >= day]
+    gone = [slot for m, slot in when if day is not None and int(m["day"]) < day]
+    return ahead + other + gone
+
+
+def _discount_named(action: dict[str, Any], details: dict[str, Any], summary: str) -> int:
+    """The percentage a discount request is about. The agent names it in its
+    own words ("requested_discount_pct"), so any discount field is read, the
+    one asked for before a limit; failing that, the first "N%" in the summary."""
+    named: list[tuple[int, int]] = []
+    for source in (action, details):
+        for key, value in source.items():
+            name = str(key).lower()
+            if "discount" not in name and name != "pct":
+                continue
+            try:
+                pct = int(value)
+            except (TypeError, ValueError):
+                continue
+            if 1 <= pct <= 100:
+                named.append((1 if ("max" in name or "limit" in name) else 0, pct))
+    if named:
+        return min(named)[1]
+    found = re.search(r"\b(\d{1,2})\s?%", summary)
+    return int(found.group(1)) if found else 0
+
+
+def _order_id(lead: str, product: str) -> str:
+    return "ord-" + re.sub(r"[^a-z0-9]+", "-", f"{lead}-{product}".lower())
+
+
 def cents(amount: Decimal | None) -> int:
     return int((amount or Decimal(0)) * 100)
 
@@ -398,9 +443,22 @@ class SimHoursCalendar(_Port):
     """The market's calendar offers named slots, not free times. The first open
     slot is taken; which one is in the receipt and the booking record."""
 
+    async def _day(self) -> int | None:
+        """The day of the run it is now, counted from 1. None with no run open."""
+        async with unit_of_work(self._sessions) as db:
+            run = await db.scalar(
+                select(RunSession)
+                .where(RunSession.owner_id == self._owner_id, RunSession.state == SessionState.OPEN)
+                .order_by(RunSession.created_at.desc())
+                .limit(1)
+            )
+        if run is None:
+            return None
+        return (run.virtual_now - run.virtual_started_at).days + 1
+
     async def book_call(self, request: CallRequest, *, idempotency_key: str) -> Receipt:
         slots = await self._client.call("calendar_list_slots", {"owner": "owner"})
-        open_slots = [str(slot) for slot in slots.get("slots", [])]
+        open_slots = soonest([str(slot) for slot in slots.get("slots", [])], await self._day())
         if not open_slots:
             raise PortRejected("slot_taken", "The owner's calendar has no open slot.")
         try:
@@ -440,17 +498,23 @@ class SimHoursApprovals(_Port):
     def __init__(self, client: WorldClient, sessions: Sessions, owner_id: str) -> None:
         super().__init__(client, sessions, owner_id)
         self._asked: set[str] = set()
+        self._put_to: dict[str, int] = {}
         self._questions: set[asyncio.Task[None]] = set()
 
     async def _owner_channel(self) -> str:
         if self._channel is None:
             listed = await self._client.call("world_channel_list")
-            for channel in listed.get("channels", []):
-                if "slack" in str(channel.get("kind", "")) or "approval" in str(channel.get("handle", "")):
-                    self._channel = str(channel.get("handle") or channel["id"]).lstrip("#")
-                    break
-            else:
-                self._channel = "approvals"
+            chats = [
+                c
+                for c in listed.get("channels", [])
+                if isinstance(c, dict)
+                and ("slack" in str(c.get("kind", "")) or "approval" in str(c.get("handle", "")))
+            ]
+            # The channel named for approvals first, then any team chat.
+            chats.sort(key=lambda c: (0 if "approval" in str(c.get("handle", "")) else 1))
+            self._channel = (
+                str(chats[0].get("handle") or chats[0]["id"]).lstrip("#") if chats else "approvals"
+            )
         return self._channel
 
     async def request(self, request: ApprovalRequest, *, idempotency_key: str) -> Receipt:
@@ -458,7 +522,7 @@ class SimHoursApprovals(_Port):
         action = details.get("action") if isinstance(details.get("action"), dict) else {}
         waiting = await self._action(idempotency_key)
         lead, product = await self._subject(waiting)
-        pct = int(action.get("discount_pct") or details.get("discount_pct") or 0)
+        pct = _discount_named(action, details, request.summary)
         if request.kind == "discount" and pct and lead and product:
             answer = await self._client.call(
                 "crm_request_discount",
@@ -496,7 +560,12 @@ class SimHoursApprovals(_Port):
             "teamchat_request_approval",
             {
                 "channel": await self._owner_channel(),
-                "subject": (lead or request.kind)[:200],
+                # An order is approved by its id, the one it is later placed under.
+                "subject": (
+                    _order_id(lead, product)
+                    if request.kind == "pilot-order" and lead and product
+                    else (lead or request.kind)
+                )[:200],
                 "amount": amount,
                 "reason": request.summary[:2000],
                 "idempotency_key": idempotency_key,
@@ -559,7 +628,19 @@ class SimHoursApprovals(_Port):
         answer is then written as the decision it is."""
         whom = await self._whom(request.summary)
         said = ""
+        if whom is not None and self._put_to.get(whom, 0) >= QUESTIONS_EACH:
+            # Every question holds the whole market for most of a minute, and a
+            # person asked again says what they said before.
+            await self._decided(
+                ref,
+                approved=False,
+                note=f"{whom} was not asked again: they have answered {QUESTIONS_EACH} "
+                "questions this run. Decide from the owner's pages and rules on record; "
+                "if only the owner can decide, hand the team to the owner.",
+            )
+            return
         if whom is not None:
+            self._put_to[whom] = self._put_to.get(whom, 0) + 1
             try:
                 answer = await self._client.patient().call(
                     "ask_person", {"persona_id": whom, "question": request.summary[:500]}
@@ -629,7 +710,7 @@ class SimHoursDelivery(_Port):
             )
             client_name = prospect.name if prospect else order.prospect_ref
             approval_ref = approval.external_ref if approval else None
-        order_id = "ord-" + re.sub(r"[^a-z0-9]+", "-", f"{order.prospect_ref}-{order.product_id}".lower())
+        order_id = _order_id(order.prospect_ref, order.product_id)
         args: dict[str, Any] = {
             "order_id": order_id[:200],
             "lead_id": order.prospect_ref,

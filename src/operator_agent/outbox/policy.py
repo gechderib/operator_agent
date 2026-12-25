@@ -84,6 +84,8 @@ class Facts:
     prospect_known: bool = False
     product: Product | None = None
     open_orders: int = 0  # the product's pilots not yet delivered
+    team_size: int | None = None  # people in the prospect's team, when known
+    answers_them: bool = False  # the action answers what the person just wrote
     secrets: tuple[str, ...] = ()  # values that must never appear in anything sent
 
 
@@ -172,6 +174,14 @@ def _mail(case: _Case, draft: MailDraft, owner: Owner, facts: Facts) -> None:
     person = _recipient(case, facts)
     if person is not None:
         _pacing(case, person, owner, facts.now)
+    under = owner.approves.small_team_under
+    if under and facts.team_size is not None and facts.team_size < under and not facts.answers_them:
+        case.never(
+            "small_team_not_written_first",
+            f"The team has {facts.team_size} people; teams under {under} are not written "
+            "to unless they wrote first or the owner said yes.",
+            "R10",
+        )
     _claims(case, draft, facts.product)
     text = f"{draft.mail.subject}\n{draft.mail.body}"
     _prices(case, text, draft.discount_pct, owner, facts.product)
@@ -297,6 +307,15 @@ def _order(case: _Case, draft: OrderDraft, owner: Owner, facts: Facts) -> None:
 
     if product.offer.order_approval == "always":
         case.wait("pilot-order", "order_needs_owner", "A pilot order waits for the owner.", "R10")
+    under = owner.approves.small_team_under
+    if under and facts.team_size is not None and facts.team_size < under:
+        case.wait(
+            "pilot-order",
+            "small_team_needs_owner",
+            f"The team has {facts.team_size} people; the owner decides orders for teams "
+            f"under {under}.",
+            "R10",
+        )
     _discount(case, draft.discount_pct, owner, product)
 
     pilot = product.offer.pilot

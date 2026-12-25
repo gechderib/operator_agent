@@ -23,6 +23,7 @@ from operator_agent.db.tables import (
     Order,
     OutboxAction,
     Person,
+    Prospect,
     RunSession,
     Task,
 )
@@ -37,7 +38,7 @@ from operator_agent.domain.enums import (
 )
 from operator_agent.domain.shapes import ApprovalRequest
 from operator_agent.outbox import control, effective, trace
-from operator_agent.outbox.drafts import ApprovalDraft, Draft, MailDraft, read_draft
+from operator_agent.outbox.drafts import ApprovalDraft, Draft, MailDraft, OrderDraft, read_draft
 from operator_agent.outbox.policy import Facts, Recipient, Verdict, check
 from operator_agent.outbox.propose import propose
 from operator_agent.registries import Product, Registries
@@ -60,6 +61,27 @@ class Reviewed:
     action_id: object
     status: OutboxStatus
     verdict: Verdict
+
+
+# Work that answers what the person just wrote.
+_ANSWERS = ("reply", "prepare_order", "rebook_call")
+
+
+async def _team_size(db: AsyncSession, action: OutboxAction) -> int | None:
+    if action.prospect_id is None:
+        return None
+    profile = await db.scalar(select(Prospect.profile).where(Prospect.id == action.prospect_id))
+    try:
+        return int((profile or {}).get("size"))
+    except (TypeError, ValueError):
+        return None
+
+
+async def _answers_them(db: AsyncSession, action: OutboxAction) -> bool:
+    if action.task_id is None:
+        return False
+    kind = await db.scalar(select(Task.kind).where(Task.id == action.task_id))
+    return kind in _ANSWERS or kind == "approval_decided"
 
 
 async def _recipient(db: AsyncSession, action: OutboxAction) -> Recipient | None:
@@ -85,7 +107,7 @@ async def _recipient(db: AsyncSession, action: OutboxAction) -> Recipient | None
         # An answer to what they just wrote is not a follow-up: the limits on
         # unanswered messages and on the gap between them do not apply to it.
         kind = await db.scalar(select(Task.kind).where(Task.id == action.task_id))
-        if kind == "reply":
+        if kind in _ANSWERS:
             unanswered, last_sent_at = 0, None
     return Recipient(
         contact_state=person.contact_state, unanswered=int(unanswered), last_sent_at=last_sent_at
@@ -153,6 +175,8 @@ async def gather_facts(
         prospect_known=action.prospect_id is not None,
         product=product,
         open_orders=open_orders,
+        team_size=await _team_size(db, action),
+        answers_them=await _answers_them(db, action),
         secrets=tuple(token for token in tokens if token),
     )
 
@@ -160,6 +184,12 @@ async def gather_facts(
 def _summary(action: OutboxAction, draft: Draft) -> str:
     if isinstance(draft, MailDraft):
         return f"Send to {draft.mail.to}: {draft.mail.subject}"[:500]
+    if isinstance(draft, OrderDraft):
+        order = draft.order
+        return (
+            f"Approve a pilot order for {order.prospect_ref} ({order.product_id}) at "
+            f"${order.price_usd}: {order.title}"
+        )[:500]
     return f"{action.action_type.value} ({action.meaning_key})"[:500]
 
 
@@ -170,6 +200,8 @@ async def _open_approval(
     the outbox like any other outward action."""
     kind = verdict.approval_kind or "approval"
     summary = _summary(action, draft)
+    if isinstance(draft, OrderDraft):
+        summary = f"{summary}. {verdict.text}"[:500]
     db.add(
         Approval(
             owner_id=action.owner_id,

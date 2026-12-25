@@ -22,11 +22,14 @@ PILOT_PRICE = "pilot_price"
 MAX_DISCOUNT = "max_discount"
 PRODUCT_STATUS = "product_status"
 OUTREACH = "outreach"
+SMALL_TEAM = "small_team"  # teams under a size need the owner's yes
 RULE = "rule"  # free text: kept for the agents to read; code cannot apply it
 MARKET_PRODUCT = "market_product"  # a whole product entry, read from a market's owner brief
 OTHER = "other"  # not understood: kept whole, applied to nothing
 
-APPLIED_BY_CODE = frozenset({PRICE, PILOT_PRICE, MAX_DISCOUNT, PRODUCT_STATUS, OUTREACH})
+APPLIED_BY_CODE = frozenset(
+    {PRICE, PILOT_PRICE, MAX_DISCOUNT, PRODUCT_STATUS, OUTREACH, SMALL_TEAM}
+)
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,13 @@ def owner_with(owner: Owner, overrides: Iterable[Override]) -> Owner:
             pct = _percent(change.value.get("pct"))
             if pct is not None:
                 approves = approves.model_copy(update={"max_discount_pct": pct})
+        elif change.kind == SMALL_TEAM:
+            try:
+                under = int(change.value.get("under"))
+            except (TypeError, ValueError):
+                continue
+            if 0 <= under <= 100_000:
+                approves = approves.model_copy(update={"small_team_under": under})
         elif change.kind == OUTREACH:
             update: dict[str, int] = {}
             unanswered = _percent(change.value.get("max_unanswered"))

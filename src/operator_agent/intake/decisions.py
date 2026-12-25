@@ -182,6 +182,11 @@ def _describe(edit: OwnerEdit) -> str:
         text = f"The owner set the status{subject} to {value.get('status')}."
     elif edit.kind == overlay.OUTREACH:
         text = f"The owner changed how often people may be written to: {value}."
+    elif edit.kind == overlay.SMALL_TEAM:
+        text = (
+            f"Teams under {value.get('under')} people need the owner's written yes before "
+            "an order, and are not written to first."
+        )
     elif edit.kind == overlay.RULE:
         text = f"The owner added or changed a rule: {value.get('text')}"
     elif edit.kind in ("pause", "resume"):

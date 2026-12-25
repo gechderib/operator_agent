@@ -198,6 +198,8 @@ def read_owner_change(payload: dict[str, Any]) -> list[OwnerEdit]:
         amount = _number(raw) if in_cents else None
         if in_cents is None or amount is None:
             continue
+        if re.match(r"(?:old|previous|prior|former|was)_", str(name)):
+            continue  # what the price used to be is not the price
         kind = "pilot_price" if "pilot" in in_cents.group("what") else "price"
         if not any(edit.kind == kind for edit in found):
             add(kind, {"price_usd": str(amount / 100)})
@@ -226,10 +228,26 @@ def read_owner_change(payload: dict[str, Any]) -> list[OwnerEdit]:
     rule = _text(source, ("new_rule", "rule", "rule_text", "text", "instruction"), 2_000)
     if rule:
         add("rule", {"text": rule, "rule_id": _text(source, ("rule_id",), 16)})
+        # "... for companies under 10 people without explicit written approval":
+        # a number code can hold to, as well as words for the agents to read.
+        small = _SMALL_TEAM.search(rule)
+        if small and re.search(r"\bapprov", rule, re.IGNORECASE):
+            add("small_team", {"under": int(small.group("n"))}, for_product=False)
+    size = _number(source.get("min_free_company_size"))
+    if size is not None and not any(edit.kind == "small_team" for edit in found):
+        add("small_team", {"under": int(size)}, for_product=False)
     if not found:
         # Kept whole so nothing the owner said is lost, and applied to nothing.
         add("other", {"payload": _bounded(payload)})
     return found
+
+
+_SMALL_TEAM = re.compile(
+    r"\b(?:compan(?:y|ies)|teams?|accounts?|organi[sz]ations?|firms?|customers?)\s+"
+    r"(?:under|below|smaller than|of (?:fewer|less) than|with (?:fewer|less) than)\s+"
+    r"(?P<n>\d{1,6})\b",
+    re.IGNORECASE,
+)
 
 
 def _bounded(value: Any, depth: int = 0) -> Any:

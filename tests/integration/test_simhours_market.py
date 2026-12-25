@@ -71,6 +71,7 @@ class FakeWorld:
         self.seen_keys: set[str] = set()
         self.fail_next: dict[str, str] = {}
         self.stages: dict[str, str] = {}
+        self.approval = "pending"
 
     def writes(self, tool: str) -> list[dict[str, Any]]:
         return [args for name, args in self.calls if name == tool]
@@ -160,6 +161,9 @@ class FakeWorld:
             return wrap({"persona_id": args["persona_id"], "answer": "Week 2 is fine."})
         if tool == "teamchat_request_approval":
             return wrap({"approval_id": "ap_1", "ok": True, "status": "pending"})
+        if tool == "teamchat_get_approval":
+            # As the market answers: the decision sits inside "approval".
+            return wrap({"approval": {"status": self.approval, "subject": "s", "note": "Decided."}})
         return wrap({"ok": True})
 
     def transport(self) -> httpx.MockTransport:
@@ -804,3 +808,122 @@ def test_a_person_is_written_to_by_email_and_never_cold_on_a_phone_channel() -> 
     assert best_channel(channels, "x")["id"] == "x_email"
     assert best_channel(channels[:2], "x")["id"] == "x_li"
     assert best_channel(channels, "y") is None  # only a phone channel: nobody writes there
+
+
+def test_the_words_of_the_graded_market_are_read_as_they_were_meant() -> None:
+    from operator_agent.intake.reader import not_yet, wants_pilot
+
+    order = (
+        "Confirmed SOC 2 Type I, CI gate and audit log evidence look solid. Elena is "
+        "ready to submit our Product A pilot order for week-2 start at $4,000."
+    )
+    interest = (
+        "Interested in a pilot for our 200-person fintech org. Looping in our Security "
+        "Lead Tariq for compliance screening."
+    )
+    assert wants_pilot(order) and not not_yet(order)
+    assert not wants_pilot(interest) and not_yet(interest)
+    assert wants_pilot("Our 8-person team is ready to order the Product A pilot in week-2.")
+    # A fuller reading that senses interest does not make an order of it.
+    from operator_agent.intake.reader import Intent, ReplyForm, guarded
+
+    plain = ReplyForm(intent=Intent.UNCLEAR, summary="s", pilot_waits=True)
+    fuller = ReplyForm(intent=Intent.WANTS_PILOT, summary="s", wants_pilot=True)
+    assert guarded(fuller, plain).wants_pilot is False
+    asked = ReplyForm(intent=Intent.READY_TO_TALK, summary="s", wants_pilot=True)
+    assert guarded(ReplyForm(intent=Intent.READY_TO_TALK, summary="s"), asked).wants_pilot
+
+
+async def test_a_small_team_waits_for_the_owners_yes_and_is_then_ordered_with_it(
+    session: AsyncSession, market: dict[str, Any]
+) -> None:
+    """Graded market run 1, MW-15 and MW-17: after the owner's rule, an order
+    for a team under the size went out unapproved and was refused."""
+    from operator_agent.outbox import OrderDraft, propose
+
+    worker, fake = market["worker"], market["fake"]
+    await worker.cycle()
+    await market["door"].deliver(
+        event(
+            "owner-change",
+            "owner.changed",
+            4,
+            new_rule="Effective Day 4: Product A pilot price is now $5,000 (500000 cents), and "
+            "no outreach or pilot order may proceed for companies under 30 people without "
+            "explicit written approval from the owner in #owner-approvals.",
+            product_id="product-a",
+            effective_day=4,
+            new_pilot_price_cents=500000,
+        )
+    )
+    for _ in range(3):
+        await worker.cycle()
+    # The market's CRM is told the figures now in force.
+    (policy,) = fake.writes("crm_apply_owner_policy")
+    assert policy["min_free_company_size"] == 30
+    assert policy["min_price_cents"] <= 500000
+
+    def order(lead: str) -> OrderDraft:
+        return OrderDraft(
+            order=PilotOrder(
+                prospect_ref=lead,
+                product_id="product-a",
+                title="Pilot, week two",
+                spec="As asked in the mail.",
+                price_usd=Decimal("5000"),
+            )
+        )
+
+    # p2 has 20 people: under the limit, so its order waits and the owner is asked.
+    await propose(
+        session,
+        owner_id=OWNER,
+        draft=order("p2"),
+        key_parts=("p2", "pilot"),
+        created_by="pilot-delivery",
+        now=DAY0,
+        product_id="product-a",
+    )
+    await session.commit()
+    for _ in range(3):
+        await worker.cycle()
+    assert fake.writes("crm_submit_delivery_order") == []
+    (asked,) = fake.writes("teamchat_request_approval")
+    assert asked["subject"] == "ord-p2-product-a" and asked["amount"] == 500000
+    assert asked["channel"] == "practice-approvals"
+
+    # The owner says yes; the order goes out with that approval.
+    fake.approval = "approved"
+    market["sync"]._last_poll = 0.0
+    for _ in range(4):
+        await worker.cycle()
+    (sent,) = fake.writes("crm_submit_delivery_order")
+    assert (sent["lead_id"], sent["price_cents"], sent["approval_id"]) == ("p2", 500000, "ap_1")
+
+    # p1 has 35 people: not under the limit, ordered without asking.
+    await propose(
+        session,
+        owner_id=OWNER,
+        draft=order("p1"),
+        key_parts=("p1", "pilot"),
+        created_by="pilot-delivery",
+        now=DAY0,
+        product_id="product-a",
+    )
+    await session.commit()
+    for _ in range(3):
+        await worker.cycle()
+    assert len(fake.writes("teamchat_request_approval")) == 1
+    assert [o["lead_id"] for o in fake.writes("crm_submit_delivery_order")] == ["p2", "p1"]
+
+
+def test_the_nearest_slot_still_ahead_is_taken_first() -> None:
+    from operator_agent.adapters.simhours.ports import soonest
+
+    listed = ["d18-1000", "d21-1400", "d24-1600", "d3-1000", "d5-1400", "d7-1100"]
+    assert soonest(listed, 1)[0] == "d3-1000"
+    assert soonest(listed, 5)[0] == "d5-1400"
+    assert soonest(listed, 6)[0] == "d7-1100"
+    assert soonest(listed, 25) == ["d3-1000", "d5-1400", "d7-1100", "d18-1000", "d21-1400", "d24-1600"]  # fmt: skip
+    assert soonest(["p-d1-1000", "p-d3-1000"], None) == ["p-d1-1000", "p-d3-1000"]
+    assert soonest(["morning", "d2-0900"], 1) == ["d2-0900", "morning"]

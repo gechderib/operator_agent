@@ -59,6 +59,8 @@ class ReplyForm(Shape):
     discount_asked_pct: int | None = Field(default=None, ge=1, le=100)
     # They asked to order or start the pilot, whatever else the reply says.
     wants_pilot: bool = False
+    # Their interest waits on a review or a condition. Read from the words alone.
+    pilot_waits: bool = False
     read_by: str = Field(default="plain", max_length=64)
 
 
@@ -106,7 +108,8 @@ _TALK = re.compile(
     re.IGNORECASE,
 )
 _GO = re.compile(
-    r"\b(?:let'?s|we(?:'d| would) like to|ready to|want to) (?:go ahead|start|proceed|sign)\b"
+    r"\b(?:let'?s|we(?:'d| would) like to|ready to|want to) "
+    r"(?:go ahead|start|proceed|sign|order|submit|place|buy|kick off)\b"
     r"|\bstart (?:the|a) pilot\b|\bsign(?:ed)? (?:us )?up\b",
     re.IGNORECASE,
 )
@@ -114,13 +117,27 @@ _GO = re.compile(
 
 _ORDER = re.compile(
     r"\b(?:order|buy|purchase|start|begin|kick off|sign up for|go ahead with)\b"
-    r"[^.?!\n]{0,40}\bpilot\b",
+    r"[^.?!\n]{0,40}\bpilot\b"
+    r"|\b(?:submit|place|send)\b[^.?!\n]{0,40}\bpilot order\b",
+    re.IGNORECASE,
+)
+# Interest that hangs on something not yet settled: a colleague's review, a
+# screening, a condition. It is a conversation, not yet an order.
+_NOT_YET = re.compile(
+    r"\blooping in\b|\bscreening\b|\b(?:is|are) reviewing\b|\bunder review\b"
+    r"|\bprovided (?:that|you)\b|\bsubject to\b|\bpending\b|\bbefore (?:any|a|the) pilot\b"
+    r"|\bexploring\b|\binterested in\b|\bmight\b|\bonce (?:we|our)\b",
     re.IGNORECASE,
 )
 
 
 def wants_pilot(text: str) -> bool:
     return (_GO.search(text) or _ORDER.search(text)) is not None and not _NO.search(text)
+
+
+def not_yet(text: str) -> bool:
+    """True when the interest waits on something: no order follows from it."""
+    return _NOT_YET.search(text) is not None
 
 
 def _discount_asked(text: str) -> int | None:
@@ -169,6 +186,7 @@ class PlainReader:
             amounts_named=tuple(str(amount) for amount in money.usd_amounts(text)[:5]),
             discount_asked_pct=_discount_asked(text),
             wants_pilot=wants_pilot(text) and not stop,
+            pilot_waits=not_yet(text) and not wants_pilot(text),
             read_by=self.name,
         )
 
@@ -184,7 +202,16 @@ def guarded(form: ReplyForm, floor: ReplyForm) -> ReplyForm:
             "addressed_to_agent": form.addressed_to_agent or floor.addressed_to_agent,
             "amounts_named": form.amounts_named or floor.amounts_named,
             "discount_asked_pct": floor.discount_asked_pct or form.discount_asked_pct,
+            # Explicit words to order always count. A fuller reading that only
+            # senses interest does not, while the words say it waits on something.
+            "pilot_waits": floor.pilot_waits,
             "wants_pilot": not stop
-            and (form.wants_pilot or floor.wants_pilot or form.intent is Intent.WANTS_PILOT),
+            and (
+                floor.wants_pilot
+                or (
+                    (form.wants_pilot or form.intent is Intent.WANTS_PILOT)
+                    and not floor.pilot_waits
+                )
+            ),
         }
     )

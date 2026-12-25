@@ -24,7 +24,7 @@ import asyncio
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import or_, select, update
@@ -68,6 +68,12 @@ from operator_agent.ports import PortRejected, PortUnavailable, World
 from operator_agent.registries import Registries
 
 log = logging.getLogger(__name__)
+
+# After the quick tries, an action whose port gave no answer is tried again this
+# much later, this many more times, before it is recorded as failed.
+_LATER = timedelta(hours=6)
+_LATER_TRIES = 6
+
 
 _CONTACTS_A_PERSON = (ActionType.SEND_MAIL, ActionType.BOOK_CALL)
 # Which states each step forward may be taken from.
@@ -330,6 +336,17 @@ class Dispatcher:
                 action.status = OutboxStatus.READY
                 action.last_error = unavailable
                 self._trace(db, action, "retry", unavailable, now, claimed.run_id)
+                report.retry += 1
+                return
+
+            if unavailable is not None and action.attempts < self._max_attempts + _LATER_TRIES:
+                # Still no answer after the quick tries: the other side is down
+                # for a while. The action is kept and tried again later, by the
+                # clock of the run, with the same key. It is not given up.
+                action.status = OutboxStatus.READY
+                action.last_error = unavailable
+                action.not_before = now + _LATER
+                self._trace(db, action, "retry", f"later: {unavailable}", now, claimed.run_id)
                 report.retry += 1
                 return
 

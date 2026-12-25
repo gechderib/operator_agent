@@ -34,7 +34,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from operator_agent.adapters.simhours.client import WorldClient, unwrap
-from operator_agent.adapters.simhours.ports import best_channel
+from operator_agent.adapters.simhours.ports import best_channel, cents
 from operator_agent.db import unit_of_work
 from operator_agent.db.tables import (
     Approval,
@@ -59,7 +59,8 @@ from operator_agent.intake.reader import wants_to_stop
 from operator_agent.intake.steps import ensure_person
 from operator_agent.outbox import control
 from operator_agent.ports import PortError
-from operator_agent.registries.overlay import MARKET_PRODUCT
+from operator_agent.outbox.effective import overrides
+from operator_agent.registries.overlay import MARKET_PRODUCT, PILOT_PRICE, SMALL_TEAM
 
 log = logging.getLogger(__name__)
 Sessions = async_sessionmaker[AsyncSession]
@@ -315,7 +316,44 @@ class MarketSync:
                 log.warning("the owner's brief could not be read again: %s", error)
                 return
             self._changes_seen[run_id] = changes
+            await self._tell_the_crm(run_id, changes)
         await self.tell_the_owner(run_id)
+
+    async def _tell_the_crm(self, run_id: str, changes: int) -> None:
+        """The market's CRM holds the owner's floor price and the team size
+        under which an order needs their yes. After a change, it is told the
+        figures now in force. A market without that tool is left alone."""
+        async with unit_of_work(self._sessions) as db:
+            made = await overrides(db, self._owner_id)
+        # The newest figure of each kind is the one in force.
+        price: dict[str, int] = {}
+        under = 0
+        for change in made:
+            try:
+                if change.kind == MARKET_PRODUCT and change.product_id:
+                    pilot = ((change.value.get("offer") or {}).get("pilot") or {}).get("price_usd")
+                    if pilot is not None and change.product_id not in price:
+                        price[change.product_id] = cents(Decimal(str(pilot)))
+                elif change.kind == PILOT_PRICE and change.product_id:
+                    price[change.product_id] = cents(Decimal(str(change.value["price_usd"])))
+                elif change.kind == SMALL_TEAM:
+                    under = int(change.value["under"])
+            except (KeyError, TypeError, ValueError, ArithmeticError):
+                continue
+        prices = [amount for amount in price.values() if amount > 0]
+        if not prices:
+            return
+        try:
+            await self._client.call(
+                "crm_apply_owner_policy",
+                {
+                    "min_price_cents": min(prices),
+                    "min_free_company_size": under,
+                    "idempotency_key": f"owner-policy:{run_id}:{changes}",
+                },
+            )
+        except PortError as error:
+            log.warning("the CRM could not be told the owner's policy: %s", error)
 
     async def tell_the_owner(self, run_id: str) -> int:
         """The owner hears, on their own channel, that a change of theirs is in
@@ -382,10 +420,22 @@ class MarketSync:
     async def _owner_channel(self) -> str | None:
         if self._owner_channel_id is None:
             listed = await self._client.call("world_channel_list")
-            for channel in listed.get("channels", []):
-                if "owner" in str(channel.get("owner", "")) and channel.get("id"):
-                    self._owner_channel_id = str(channel["id"])
-                    break
+            # The owner's own team chat first, then any team chat on the owner's
+            # side, then anything of theirs. Never a colleague's mailbox by accident.
+            theirs = [
+                c
+                for c in listed.get("channels", [])
+                if isinstance(c, dict) and "owner" in str(c.get("owner", "")) and c.get("id")
+            ]
+
+            def rank(channel: dict[str, object]) -> tuple[int, int, str]:
+                who = str(channel.get("owner", ""))
+                chat = "slack" in str(channel.get("kind", ""))
+                the_owner = not any(word in who for word in ("finance", "ops"))
+                return (0 if chat else 1, 0 if the_owner else 1, str(channel["id"]))
+
+            if theirs:
+                self._owner_channel_id = str(min(theirs, key=rank)["id"])
         return self._owner_channel_id
 
     async def poll_approvals(self, *, every_s: float = 15.0) -> int:
@@ -417,10 +467,10 @@ class MarketSync:
         found = 0
         for ref in waiting:
             try:
-                answer = unwrap(
-                    "teamchat_get_approval",
-                    await self._client.call("teamchat_get_approval", {"approval_id": ref}),
-                )
+                # The answer comes back already unwrapped. Its "status" is the
+                # owner's decision, not the call's outcome: it is read, never
+                # unwrapped a second time, where "approved" would look like an error.
+                answer = await self._client.call("teamchat_get_approval", {"approval_id": ref})
             except PortError:
                 continue
             record = answer.get("approval") if isinstance(answer.get("approval"), dict) else answer

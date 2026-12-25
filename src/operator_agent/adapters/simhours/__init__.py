@@ -3,6 +3,7 @@ sync that brings its owner, products and prospects into the system."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 from dataclasses import dataclass
@@ -39,6 +40,9 @@ def market_timeout_s(settings: Settings) -> float:
     return max(settings.port_timeout_s, PATIENCE_S)
 
 
+_BEFORE_ANY_RUN = datetime(2000, 1, 1, tzinfo=UTC)
+
+
 def build_simhours(settings: Settings, sessions: async_sessionmaker[AsyncSession]) -> SimHours:
     owner = settings.owner_id
     client = WorldClient(sessions, owner_id=owner, timeout_s=market_timeout_s(settings))
@@ -46,7 +50,9 @@ def build_simhours(settings: Settings, sessions: async_sessionmaker[AsyncSession
     approvals.ask_beside = True
     world = World(
         # The run's time arrives with each event; the loop moves this clock to it.
-        clock=SandboxClock(settings.sandbox_start_time),
+        # It starts long before any run, so it follows the market's time from the
+        # first event: a later start would hold it still until the market caught up.
+        clock=SandboxClock(_BEFORE_ANY_RUN),
         mail=SimHoursMail(client, sessions, owner),
         pipeline=SimHoursPipeline(client, sessions, owner),
         calendar=SimHoursCalendar(client, sessions, owner),

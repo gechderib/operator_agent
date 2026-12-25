@@ -32,6 +32,7 @@ from operator_agent.agents import context
 from operator_agent.agents.env import Env
 from operator_agent.db.tables import (
     Approval,
+    Booking,
     Forecast,
     MemoryEntry,
     OutboxAction,
@@ -45,6 +46,7 @@ from operator_agent.db.tables import (
 from operator_agent.domain.enums import (
     ActionType,
     ApprovalStatus,
+    BookingStatus,
     ContactState,
     MemoryScope,
     OutboxStatus,
@@ -636,6 +638,26 @@ async def propose_call(env: Env, args: ProposeCall) -> dict[str, Any]:
     prospect = await _prospect(env)
     if args.starts_at.tzinfo is None:
         raise ToolError("Give starts_at with a time zone, for example 2027-01-12T15:00:00+00:00.")
+    if env.task.kind != "rebook_call":
+        # One call per person. A second request is answered with the first booking.
+        booked = await env.db.scalar(
+            select(Booking)
+            .where(
+                Booking.owner_id == env.owner_id,
+                Booking.prospect_id == prospect.id,
+                Booking.person_id == person.id,
+                Booking.status.in_((BookingStatus.BOOKING, BookingStatus.BOOKED)),
+            )
+            .order_by(Booking.starts_at.desc())
+            .limit(1)
+        )
+        if booked is not None:
+            return {
+                "status": "already_booked",
+                "starts_at": booked.starts_at.isoformat(),
+                "note": "A call with this person is already booked. Confirm that time; "
+                "do not propose another.",
+            }
     draft = CallDraft(
         call=CallRequest(
             prospect_ref=prospect.external_ref,

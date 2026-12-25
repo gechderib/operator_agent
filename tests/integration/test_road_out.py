@@ -237,18 +237,45 @@ async def test_a_lost_answer_is_retried_with_the_same_key_and_nothing_is_sent_tw
     assert (await fresh(session, action)).attempts == 2
 
 
-async def test_a_service_that_stays_down_ends_in_failed_after_the_allowed_tries(
+async def test_a_service_that_stays_down_is_tried_again_later_and_only_then_fails(
     session: AsyncSession, market: dict[str, Any], dispatcher: Dispatcher, world: World
 ) -> None:
     action = await put(session, mail(), "dana", "intro")
     await review(session)
-    world.mail.fail_next(5)  # type: ignore[attr-defined]
+    world.mail.fail_next(50)  # type: ignore[attr-defined]
 
+    # Three quick tries. The third does not give up: the action is kept for later.
     outcomes = [await dispatcher.run_once(OWNER) for _ in range(4)]
-    assert [(r.retry, r.failed) for r in outcomes] == [(1, 0), (1, 0), (0, 1), (0, 0)]
+    assert [(r.retry, r.failed) for r in outcomes] == [(1, 0), (1, 0), (1, 0), (0, 0)]
     action = await fresh(session, action)
-    assert action.status is OutboxStatus.FAILED and action.attempts == 3
+    assert action.status is OutboxStatus.READY and action.attempts == 3
+    assert action.not_before is not None
+
+    # The clock moves on; each later try is one more attempt, then it fails.
+    failed = 0
+    for _ in range(8):
+        world.clock.advance(timedelta(hours=7))  # type: ignore[attr-defined]
+        failed += (await dispatcher.run_once(OWNER)).failed
+    action = await fresh(session, action)
+    assert failed == 1
+    assert action.status is OutboxStatus.FAILED and action.attempts == 9
     assert world.mail.sent == []  # type: ignore[attr-defined]
+
+
+async def test_an_outage_that_passes_does_not_lose_the_action(
+    session: AsyncSession, market: dict[str, Any], dispatcher: Dispatcher, world: World
+) -> None:
+    action = await put(session, mail(), "dana", "intro")
+    await review(session)
+    world.mail.fail_next(3)  # type: ignore[attr-defined]
+    for _ in range(4):
+        await dispatcher.run_once(OWNER)
+    world.clock.advance(timedelta(hours=7))  # type: ignore[attr-defined]
+
+    assert (await dispatcher.run_once(OWNER)).sent == 1
+    action = await fresh(session, action)
+    assert action.status is OutboxStatus.SENT
+    assert len(world.mail.sent) == 1  # type: ignore[attr-defined]
 
 
 async def test_an_action_caught_mid_send_by_a_restart_is_finished_not_repeated(
