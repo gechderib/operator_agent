@@ -269,6 +269,8 @@ class Executor:
                 TraceStep.agent == env.agent.id,
                 TraceStep.step == "model",
                 TraceStep.virtual_at >= day_start,
+                # A run's days are its own: another run can share the same dates.
+                *((TraceStep.run_id == env.run_id,) if env.run_id else ()),
             )
         )
         limit = env.agent.model.max_cost_usd_per_day

@@ -125,22 +125,37 @@ class FakeWorld:
         if tool == "crm_upsert_lead":
             # As the practice market's CRM does: no call or proposal from a cold lead.
             was = self.stages.get(args["lead_id"], "new")
-            if was == "new" and args["stage"] in ("call_booked", "proposal_sent", "pilot_ordered"):
+            order = (
+                "new",
+                "contacted",
+                "qualified",
+                "call_booked",
+                "proposal_sent",
+                "pilot_ordered",
+            )
+            refusal = None
+            if args["stage"] == "pilot_ordered":
+                refusal = "pilot_ordered requires submit_delivery_order"
+            elif was == "pilot_ordered" and args["stage"] in order:
+                refusal = "cannot regress a pilot_ordered lead"
+            elif was == "new" and args["stage"] in ("call_booked", "proposal_sent"):
+                refusal = "must contact or qualify before booking or proposing"
+            if refusal:
                 return {
                     "ok": True,
                     "data": {
                         "status": "error",
                         "replayed": False,
                         "tool": tool,
-                        "response": {
-                            "error": "invalid_stage_transition",
-                            "detail": "must contact or qualify before booking or proposing",
-                        },
+                        "response": {"error": "invalid_stage_transition", "detail": refusal},
                     },
                     "error": None,
                 }
             self.stages[args["lead_id"]] = args["stage"]
             return wrap({"lead_id": args["lead_id"], "ok": True, "stage": args["stage"]})
+        if tool == "crm_submit_delivery_order":
+            self.stages[args["lead_id"]] = "pilot_ordered"  # the market moves the stage itself
+            return wrap({"order_id": args["order_id"], "status": "accepted"})
         if tool == "ask_person":
             return wrap({"persona_id": args["persona_id"], "answer": "Week 2 is fine."})
         if tool == "teamchat_request_approval":
@@ -555,8 +570,11 @@ async def test_an_order_at_the_price_in_force_is_placed_without_asking_this_owne
     (sent,) = fake.writes("crm_submit_delivery_order")
     assert (sent["lead_id"], sent["price_cents"], sent["start_week"]) == ("p1", 400000, "week-2")
     # The CRM takes no order from a cold lead: it was qualified first, then recorded.
-    stages = [(w["lead_id"], w["stage"]) for w in fake.writes("crm_upsert_lead")]
-    assert stages[-2:] == [("p1", "qualified"), ("p1", "pilot_ordered")]
+    # Qualified first, then the order; the market moves the stage to pilot_ordered itself.
+    assert [(w["lead_id"], w["stage"]) for w in fake.writes("crm_upsert_lead")] == [
+        ("p1", "qualified")
+    ]
+    assert fake.stages["p1"] == "pilot_ordered"
 
     # A discount is an exception: that one waits for the owner.
     cut = order.model_copy(update={"price_usd": Decimal("3600"), "prospect_ref": "p2"})

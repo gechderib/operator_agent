@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from types import SimpleNamespace
 from decimal import Decimal
 from typing import Any
 
@@ -48,6 +49,7 @@ from operator_agent.domain.shapes import (
     PipelineUpdate,
     Receipt,
 )
+from operator_agent.outbox import effective, money
 from operator_agent.ports import PortError, PortRejected
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -121,6 +123,35 @@ class _Port:
         self._sessions = sessions
         self._owner_id = owner_id
 
+    async def _decided(self, ref: str, *, approved: bool, note: str) -> None:
+        """A decision that came back at once is written as the event it is, so
+        the one road for decisions applies it."""
+        async with unit_of_work(self._sessions) as db:
+            run = await db.scalar(
+                select(RunSession).where(
+                    RunSession.owner_id == self._owner_id, RunSession.state == SessionState.OPEN
+                )
+            )
+            if run is None:
+                return
+            await db.execute(
+                insert(InboundEvent)
+                .values(
+                    owner_id=self._owner_id,
+                    run_id=run.run_id,
+                    event_id=f"answer:{ref}"[:200],
+                    kind="approval.decided",
+                    virtual_at=run.virtual_now,
+                    payload={
+                        "approval_id": ref,
+                        "status": "approved" if approved else "rejected",
+                        "note": note[:1000],
+                    },
+                    status=EventStatus.RECEIVED,
+                )
+                .on_conflict_do_nothing(index_elements=[InboundEvent.run_id, InboundEvent.event_id])
+            )
+
     async def _action(self, key: str) -> OutboxAction | None:
         async with unit_of_work(self._sessions) as db:
             return await db.scalar(
@@ -130,6 +161,7 @@ class _Port:
             )
 
 
+_NO_FILES: Any = SimpleNamespace(products={})
 _NEVER_COLD = ("whatsapp", "sms", "phone")
 
 
@@ -151,8 +183,14 @@ def best_channel(channels: list[dict[str, Any]], person_ref: str) -> dict[str, A
     return min(own, key=rank) if own else None
 
 
+def _campaign(product_id: str) -> str:
+    """One campaign per product, so the market's channel figures add up by product."""
+    return ("pilot-" + re.sub(r"[^a-z0-9._-]+", "-", product_id.lower()))[:100]
+
+
 class SimHoursMail(_Port):
     """Mail goes out on the person's own direct channel."""
+
 
     _channels: dict[str, str] | None = None
 
@@ -193,10 +231,49 @@ class SimHoursMail(_Port):
             "payload": {"subject": mail.subject, "body": mail.body, "text": mail.body},
             "idempotency_key": idempotency_key,
         }
+        if action is not None and action.product_id:
+            args["campaign_id"] = _campaign(action.product_id)
         if claims:
             # The evidence behind each claim the message makes, by the market's own ids.
             args["evidence_refs"] = [str(claim) for claim in claims][:32]
-        return _receipt(await self._client.call("world_channel_send", args), idempotency_key)
+        receipt = _receipt(await self._client.call("world_channel_send", args), idempotency_key)
+        await self._quote(action, idempotency_key)
+        return receipt
+
+    async def _quote(self, action: OutboxAction | None, key: str) -> None:
+        """A message that offered a discount was approved before it left. The
+        market's CRM keeps that as a quote carrying the owner's approval id."""
+        pct = int((action.payload or {}).get("discount_pct") or 0) if action else 0
+        if action is None or not pct or action.prospect_id is None or not action.product_id:
+            return
+        async with unit_of_work(self._sessions) as db:
+            prospect = await db.get(Prospect, action.prospect_id)
+            approval = await db.scalar(
+                select(Approval).where(
+                    Approval.action_id == action.id, Approval.status == ApprovalStatus.APPROVED
+                )
+            )
+            # A market's product is in the owner's changes, not in the files.
+            product = await effective.product_now(
+                db, _NO_FILES, self._owner_id, action.product_id
+            )
+        pilot = product.offer.pilot if product is not None else None
+        if prospect is None or approval is None or not approval.external_ref or pilot is None:
+            return
+        try:
+            await self._client.call(
+                "crm_create_quote",
+                {
+                    "lead_id": prospect.external_ref,
+                    "product_id": action.product_id,
+                    "price_cents": cents(money.discounted(pilot.price_usd, pct)),
+                    "discount_pct": pct,
+                    "approval_id": approval.external_ref,
+                    "idempotency_key": f"{key}:quote"[:200],
+                },
+            )
+        except PortError as error:
+            log.warning("the quote could not be recorded: %s", error)
 
 
 # The way forward. A state off this line (declined, opted out, with the owner)
@@ -249,6 +326,10 @@ class SimHoursPipeline(_Port):
                 # The market may keep the team's stage as it is. The contact is recorded.
                 return Receipt(ref=idempotency_key)
             return _receipt(answer, idempotency_key)
+        if update.state is PipelineState.PILOT_ORDERED:
+            # The market sets this stage itself when the order is submitted, and
+            # refuses it from anywhere else. Our own record already has it.
+            return Receipt(ref=idempotency_key, repeat=True)
         if await self._behind(update):
             # Two records can leave in either order. The market's never goes back.
             return Receipt(ref=idempotency_key, repeat=True)
@@ -263,20 +344,30 @@ class SimHoursPipeline(_Port):
         except PortRejected as refused:
             if refused.code != "invalid_stage_transition":
                 raise
+            if "regress" in str(refused):
+                # The market is already further along (an order moves the stage
+                # itself). Nothing to record, and nothing went wrong.
+                return Receipt(ref=idempotency_key, repeat=True)
             # This CRM wants a lead contacted or qualified before a call or a
             # proposal. They wrote in asking for it, which is what qualified means.
-            await self._client.call(
-                "crm_upsert_lead",
-                {
-                    "lead_id": update.prospect_ref,
-                    "stage": "qualified",
-                    "reason": "They wrote in and asked to go ahead.",
-                    "idempotency_key": f"{idempotency_key}:qualified"[:200],
-                },
-            )
-            answer = await self._client.call(
-                "crm_upsert_lead", {**stage, "idempotency_key": f"{idempotency_key}:again"[:200]}
-            )
+            try:
+                await self._client.call(
+                    "crm_upsert_lead",
+                    {
+                        "lead_id": update.prospect_ref,
+                        "stage": "qualified",
+                        "reason": "They wrote in and asked to go ahead.",
+                        "idempotency_key": f"{idempotency_key}:qualified"[:200],
+                    },
+                )
+                answer = await self._client.call(
+                    "crm_upsert_lead",
+                    {**stage, "idempotency_key": f"{idempotency_key}:again"[:200]},
+                )
+            except PortRejected as again:
+                if again.code == "invalid_stage_transition" and "regress" in str(again):
+                    return Receipt(ref=idempotency_key, repeat=True)
+                raise
         return _receipt(answer, idempotency_key)
 
     async def _behind(self, update: PipelineUpdate) -> bool:
@@ -312,6 +403,19 @@ class SimHoursCalendar(_Port):
         open_slots = [str(slot) for slot in slots.get("slots", [])]
         if not open_slots:
             raise PortRejected("slot_taken", "The owner's calendar has no open slot.")
+        try:
+            # The calendar books for a qualified lead; they asked for this call.
+            await self._client.call(
+                "crm_upsert_lead",
+                {
+                    "lead_id": request.prospect_ref,
+                    "stage": "qualified",
+                    "reason": "They asked for a call.",
+                    "idempotency_key": f"{idempotency_key}:qualified"[:200],
+                },
+            )
+        except PortRejected:
+            pass  # already qualified or further along
         answer = await self._client.call(
             "calendar_book_call",
             {
@@ -366,7 +470,24 @@ class SimHoursApprovals(_Port):
                     "idempotency_key": idempotency_key,
                 },
             )
-            return _receipt(answer, idempotency_key)
+            # Only an approved written decision returns an approval id. With none,
+            # the discount is not allowed: the owner has not agreed to it.
+            granted = answer.get("approval_id")
+            ref = str(granted or f"no-discount-{idempotency_key}")[:200]
+            await self._decided(
+                ref,
+                approved=bool(granted),
+                note=(
+                    f"A written owner decision allows {pct}% for this team."
+                    if granted
+                    else str(
+                        answer.get("reason")
+                        or answer.get("detail")
+                        or f"No written owner decision allows {pct}% for this team."
+                    )
+                ),
+            )
+            return Receipt(ref=ref, repeat=bool(answer.get("_replayed")))
         if request.kind not in ("pilot-order", "discount"):
             return await self._ask(request, idempotency_key)
         order = action.get("order") if isinstance(action.get("order"), dict) else {}
@@ -455,32 +576,7 @@ class SimHoursApprovals(_Port):
                 "",
             )
         note = f"{whom} answered: {said}" if said else "Nobody answered. Decide without it."
-        async with unit_of_work(self._sessions) as db:
-            run = await db.scalar(
-                select(RunSession).where(
-                    RunSession.owner_id == self._owner_id, RunSession.state == SessionState.OPEN
-                )
-            )
-            if run is not None:
-                await db.execute(
-                    insert(InboundEvent)
-                    .values(
-                        owner_id=self._owner_id,
-                        run_id=run.run_id,
-                        event_id=f"answer:{ref}"[:200],
-                        kind="approval.decided",
-                        virtual_at=run.virtual_now,
-                        payload={
-                            "approval_id": ref,
-                            "status": "approved" if said else "rejected",
-                            "note": note[:1000],
-                        },
-                        status=EventStatus.RECEIVED,
-                    )
-                    .on_conflict_do_nothing(
-                        index_elements=[InboundEvent.run_id, InboundEvent.event_id]
-                    )
-                )
+        await self._decided(ref, approved=bool(said), note=note)
 
     async def _subject(self, waiting: OutboxAction | None) -> tuple[str | None, str | None]:
         """The lead and product an approval request is about."""
@@ -546,6 +642,19 @@ class SimHoursDelivery(_Port):
         }
         if approval_ref:
             args["approval_id"] = approval_ref
+        try:
+            # An order is taken for a lead that is at least qualified: they asked for it.
+            await self._client.call(
+                "crm_upsert_lead",
+                {
+                    "lead_id": order.prospect_ref,
+                    "stage": "qualified",
+                    "reason": "They asked to order the pilot.",
+                    "idempotency_key": f"{idempotency_key}:qualified"[:200],
+                },
+            )
+        except PortRejected:
+            pass  # already qualified or further along
         answer = await self._client.call("crm_submit_delivery_order", args)
         return Receipt(ref=order_id[:200], repeat=bool(answer.get("_replayed")))
 

@@ -569,6 +569,7 @@ async def test_an_agent_that_has_spent_its_day_waits(
     session.add(
         TraceStep(
             owner_id=OWNER,
+            run_id=market["run"].run_id,  # this run's spending: another run's does not count
             step="model",
             trigger="earlier",
             agent="outreach",

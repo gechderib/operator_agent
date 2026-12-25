@@ -278,7 +278,7 @@ class FrontDoor:
                     .where(OwnerChange.source.like(f"market:{run.run_id}:%"))
                 )
             if read:
-                await asyncio.sleep(1.0)  # the questions leave right after the pages are kept
+                await asyncio.sleep(2.0)  # the questions left before the pages were read
                 return True
             await asyncio.sleep(every_s)
         return False

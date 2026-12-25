@@ -205,7 +205,9 @@ async def handle_mail(
                 dedupe_key=f"prepare-order:{person.prospect_id}",
                 prospect_id=person.prospect_id,
                 person_id=person.id,
-                payload={"event": str(event.id)},
+                # What they said, as a form: the order is written from this, not
+                # from a memory the reply task may not have saved yet.
+                payload={"event": str(event.id), "form": form.model_dump(mode="json")},
             )
             result["order_task"] = orderer
     return {**result, "outcome": "queued" if queued else "already_queued", "agent": agent}

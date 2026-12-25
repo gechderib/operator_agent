@@ -1,7 +1,7 @@
 # The pilot delivery agent: the only agent that can propose an order to the
 # product's delivery channel. The order always waits for the owner.
 id: pilot-delivery
-version: 1
+version: 2
 base: prospect-facing
 
 role: Prepares a pilot order for the owner's approval, tracks it, and keeps the customer informed.
@@ -20,7 +20,10 @@ instructions: |
   1. Write the order: a short title and a specification that states exactly what the
      team asked for, in their terms, taken from what they said. Add nothing they did
      not ask for.
-  2. Propose it. It waits for the owner's approval. You cannot place it yourself.
+  2. Propose it. The owner's rules decide whether it waits for approval or goes
+     ahead; the answer to your proposal tells you which.
+  A reply form with wants_pilot true is the team's agreement: write the order from
+  it. If they named a start (such as week 2), put it in the title as they said it.
 
   When an order's status has changed:
   1. Read the status.
@@ -50,6 +53,7 @@ context:
     - {source: role, budget_tokens: 600}
     - {source: product_entry, budget_tokens: 1300, protected: true}
     - {source: open_commitments, budget_tokens: 300, protected: true}
+    - {source: reply_form, budget_tokens: 400}
     - {source: approved_order, budget_tokens: 800}
     - {source: order_status, budget_tokens: 300}
     - {source: prospect_profile, budget_tokens: 400}
@@ -66,3 +70,4 @@ triggers:
 
 lineage:
   - {version: 1, changed_on: 2026-12-24, by: owner, why: First entry.}
+  - {version: 2, changed_on: 2026-12-25, by: owner, why: "Practice market run 3: started beside the reply, it had no record that the person had asked for the pilot and proposed nothing. It now gets the reply as a form, with wants_pilot true when they asked."}

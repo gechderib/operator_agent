@@ -229,8 +229,10 @@ class MarketSync:
         run_id, now, wanted = found
         await self._fresh_slate(run_id)
         try:
-            await self.brief(run_id, now)
+            # Asked first: the questions are part of reading the brief, and they
+            # must have left before the start is answered.
             await self.ask_the_owners_people(run_id, now)
+            await self.brief(run_id, now)
             await self.leads(run_id, now, wanted[0] if wanted else None)
         except PortError as error:
             log.warning("the market of run %s could not be read yet: %s", run_id, error)
