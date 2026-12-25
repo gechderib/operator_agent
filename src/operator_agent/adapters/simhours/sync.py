@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import re
 import time
+from pathlib import Path
 from datetime import datetime
 from decimal import Decimal
 from collections.abc import Coroutine
@@ -198,8 +200,11 @@ class MarketSync:
         sessions: Sessions,
         owner_id: str,
         ask_beside: bool = False,
+        keep_dir: Path | None = None,
     ) -> None:
         self._client = client
+        # Where a run's channel list is kept as the market gave it. None: nowhere.
+        self._keep_dir = keep_dir
         # True: questions to people travel beside the work. False: in line.
         self._ask_beside = ask_beside
         self._sessions = sessions
@@ -651,6 +656,18 @@ class MarketSync:
             current.replaced_at = now
             entry.replaces_id = current.id
 
+    def _keep(self, run_id: str, name: str, found: object) -> None:
+        """Keep what the market answered, as a local record. Never fails a run."""
+        if self._keep_dir is None:
+            return
+        try:
+            self._keep_dir.mkdir(parents=True, exist_ok=True)
+            (self._keep_dir / f"{run_id}-{name}.json").write_text(
+                json.dumps(found, indent=2, sort_keys=True, default=str)
+            )
+        except OSError:
+            log.warning("could not keep the market's %s for run %s", name, run_id)
+
     # --- the market's side ---------------------------------------------------------
 
     async def leads(self, run_id: str, now: datetime, product_id: str | None) -> int:
@@ -658,6 +675,7 @@ class MarketSync:
         view = await self._client.call("view")
         personas = [p for p in view.get("personas", []) if isinstance(p, dict)]
         channels = (await self._client.call("world_channel_list")).get("channels", [])
+        self._keep(run_id, "channels", channels)
         handle: dict[str, str] = {}
         for persona in personas:
             found = best_channel(list(channels), str(persona.get("id") or ""))

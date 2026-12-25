@@ -3,6 +3,8 @@ sync that brings its owner, products and prospects into the system."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -51,7 +53,13 @@ def build_simhours(settings: Settings, sessions: async_sessionmaker[AsyncSession
         approvals=approvals,
         delivery=SimHoursDelivery(client, sessions, owner),
     )
-    return SimHours(world=world, market=MarketSync(client=client, sessions=sessions, owner_id=owner, ask_beside=True), client=client)
+    return SimHours(world=world, market=MarketSync(
+            client=client,
+            sessions=sessions,
+            owner_id=owner,
+            ask_beside=True,
+            keep_dir=Path(settings.world_tools_dir) if settings.world_tools_dir else None,
+        ), client=client)
 
 
 __all__ = ["MarketSync", "SimHours", "WorldClient", "build_simhours", "market_timeout_s"]
