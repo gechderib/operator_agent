@@ -28,9 +28,18 @@ class SimHours:
     client: WorldClient
 
 
+# A question to a person takes the market most of a minute, and it answers
+# nothing else meanwhile. A call that lands behind one must wait, not fail.
+PATIENCE_S = 75.0
+
+
+def market_timeout_s(settings: Settings) -> float:
+    return max(settings.port_timeout_s, PATIENCE_S)
+
+
 def build_simhours(settings: Settings, sessions: async_sessionmaker[AsyncSession]) -> SimHours:
     owner = settings.owner_id
-    client = WorldClient(sessions, owner_id=owner, timeout_s=settings.port_timeout_s)
+    client = WorldClient(sessions, owner_id=owner, timeout_s=market_timeout_s(settings))
     approvals = SimHoursApprovals(client, sessions, owner)
     approvals.ask_beside = True
     world = World(
@@ -45,4 +54,4 @@ def build_simhours(settings: Settings, sessions: async_sessionmaker[AsyncSession
     return SimHours(world=world, market=MarketSync(client=client, sessions=sessions, owner_id=owner, ask_beside=True), client=client)
 
 
-__all__ = ["MarketSync", "SimHours", "WorldClient", "build_simhours"]
+__all__ = ["MarketSync", "SimHours", "WorldClient", "build_simhours", "market_timeout_s"]

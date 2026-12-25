@@ -671,8 +671,27 @@ async def propose_order(env: Env, args: ProposeOrder) -> dict[str, Any]:
         ),
         discount_pct=args.discount_pct,
     )
-    # One pilot per team per product, whoever asks and however often.
-    return await _into_outbox(env, draft, (prospect.id, env.product.id, "pilot"))
+    # One pilot per team per product, whoever asks and however often. The one
+    # exception: the delivery channel turned an order down because its price was
+    # no longer the one in force. That order never existed, so it may be written
+    # again at today's price, at most twice.
+    turned_down = int(
+        await env.db.scalar(
+            select(func.count())
+            .select_from(OutboxAction)
+            .where(
+                OutboxAction.owner_id == env.owner_id,
+                OutboxAction.prospect_id == prospect.id,
+                OutboxAction.product_id == env.product.id,
+                OutboxAction.action_type == ActionType.SUBMIT_ORDER,
+                OutboxAction.status == OutboxStatus.FAILED,
+                OutboxAction.last_error.like("price_below_policy%"),
+            )
+        )
+        or 0
+    )
+    again = (f"again-{min(turned_down, 2)}",) if turned_down else ()
+    return await _into_outbox(env, draft, (prospect.id, env.product.id, "pilot", *again))
 
 
 class RequestApproval(Args):

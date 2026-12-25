@@ -209,6 +209,7 @@ class MarketSync:
         self._last_poll = 0.0
         self._asked: set[str] = set()
         self._told: set[str] = set()
+        self._owners_asked: set[str] = set()
         self._owner_channel_id: str | None = None
         self._patient = client.patient()
         self._questions: set[asyncio.Task[None]] = set()
@@ -508,6 +509,22 @@ class MarketSync:
         """A brief never holds every rule. Each person on the owner's side is
         asked once, at the start, what is not written down. What they say is
         kept beside the owner's pages, where every agent reads it."""
+        # Once per run, whatever happens after: a question takes the market most
+        # of a minute and every other call waits behind it.
+        if run_id in self._owners_asked:
+            return 0
+        async with unit_of_work(self._sessions) as db:
+            already = await db.scalar(
+                select(func.count())
+                .select_from(MemoryEntry)
+                .where(
+                    MemoryEntry.owner_id == self._owner_id,
+                    MemoryEntry.source.like(f"market:{run_id}:page:asked:%"),
+                )
+            )
+        self._owners_asked.add(run_id)
+        if already:
+            return 0
         seen = await self._client.call("view")
         asked = 0
         for persona in seen.get("personas", []):

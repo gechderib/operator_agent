@@ -465,6 +465,48 @@ class Dispatcher:
             .on_conflict_do_nothing(index_elements=[Task.owner_id, Task.dedupe_key])
         )
 
+    async def _ask_for_the_order_again(
+        self, db: AsyncSession, action: OutboxAction, now: datetime
+    ) -> None:
+        """The delivery channel turned the order down: its price is below the
+        one in force, because the owner changed it meanwhile. The order goes
+        back to the agent that writes orders, once per refused action."""
+        agent = next(
+            (
+                agent_id
+                for agent_id, entry in sorted(
+                    (self._registries.agents if self._registries else {}).items()
+                )
+                if "task:prepare_order" in entry.triggers
+            ),
+            None,
+        )
+        if agent is None:
+            return
+        await db.execute(
+            insert(Task)
+            .values(
+                id=uuid.uuid4(),
+                owner_id=action.owner_id,
+                kind="prepare_order",
+                agent=agent,
+                prospect_id=action.prospect_id,
+                person_id=action.person_id,
+                trigger=f"outbox:price_below_policy:{action.id}",
+                dedupe_key=f"order-again:{action.id}",
+                payload={
+                    "form": {"wants_pilot": True, "summary": "They asked to order the pilot."},
+                    "note": "The delivery channel refused the earlier order: its price was "
+                    "below the one now in force. Write the order again from the product "
+                    "entry as it stands now, and tell the person the price in force.",
+                },
+                status=TaskStatus.QUEUED,
+                due_at=now,
+                attempts=0,
+            )
+            .on_conflict_do_nothing(index_elements=[Task.owner_id, Task.dedupe_key])
+        )
+
     async def _record_failure(
         self,
         db: AsyncSession,
@@ -479,6 +521,8 @@ class Dispatcher:
                 .where(Order.owner_id == action.owner_id, Order.order_key == action.meaning_key)
                 .values(status=OrderStatus.FAILED, detail=action.last_error or "", status_at=now)
             )
+            if rejected is not None and rejected.code == "price_below_policy":
+                await self._ask_for_the_order_again(db, action, now)
         elif isinstance(draft, CallDraft):
             await db.execute(
                 update(Booking)

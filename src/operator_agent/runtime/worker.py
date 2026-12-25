@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from operator_agent.adapters import build_world
 from operator_agent.adapters.discovery import WorldDiscovery
-from operator_agent.adapters.simhours import MarketSync, build_simhours
+from operator_agent.adapters.simhours import MarketSync, build_simhours, market_timeout_s
 from operator_agent.agents import (
     Executor,
     ModelReader,
@@ -259,7 +259,11 @@ async def _serve(
         "world": world,
         "market": market,
         "interval_s": settings.worker_interval_s,
-        "port_timeout_s": settings.port_timeout_s,
+        "port_timeout_s": (
+            market_timeout_s(settings)
+            if settings.mode is Mode.SIMHOURS
+            else settings.port_timeout_s
+        ),
         "port_max_attempts": settings.port_max_attempts,
     }
     if not router.ready:
