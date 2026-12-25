@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     # When a run opens, the tools its world offers are listed once and written
     # here (names and argument shapes, never the token). Empty: not listed.
     world_tools_dir: str = "records/world_tools"
+    # An experiment for market runs, off by default: one announcement of the
+    # product on the market's cheapest brand channel when a run opens.
+    brand_post: bool = False
     # The whsec_ secret Sim Hours shows once for an HTTPS endpoint. When set,
     # every request must carry a valid signature. Leave empty for the relay.
     webhook_secret: SecretStr | None = None

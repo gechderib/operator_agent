@@ -65,6 +65,7 @@ def build_simhours(settings: Settings, sessions: async_sessionmaker[AsyncSession
             owner_id=owner,
             ask_beside=True,
             keep_dir=Path(settings.world_tools_dir) if settings.world_tools_dir else None,
+            brand_post=settings.brand_post,
         ), client=client)
 
 

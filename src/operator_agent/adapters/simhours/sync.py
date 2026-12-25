@@ -202,8 +202,13 @@ class MarketSync:
         owner_id: str,
         ask_beside: bool = False,
         keep_dir: Path | None = None,
+        brand_post: bool = False,
     ) -> None:
         self._client = client
+        # An experiment, off unless asked for: one announcement of the product on
+        # the market's cheapest brand channel when a run opens. See _announce.
+        self._brand_post = brand_post
+        self._headline = ""
         # Where a run's channel list is kept as the market gave it. None: nowhere.
         self._keep_dir = keep_dir
         # True: questions to people travel beside the work. False: in line.
@@ -246,6 +251,11 @@ class MarketSync:
             log.warning("the market of run %s could not be read yet: %s", run_id, error)
             return False
         self._done.add(run_id)
+        if self._brand_post:
+            try:
+                await self._announce(run_id)
+            except PortError as error:  # an experiment never holds a run back
+                log.warning("the brand announcement was not sent: %s", error)
         return True
 
     async def _fresh_slate(self, run_id: str) -> None:
@@ -437,7 +447,51 @@ class MarketSync:
                 continue
             self._told.add(event_id)
             sent += 1
+            if kind == "tick":
+                await self._keep_metrics(run_id, event_id)
         return sent
+
+    async def _keep_metrics(self, run_id: str, at: str) -> None:
+        """What the market itself counts for our messages so far: spend,
+        attributed revenue and return, by channel. Read only, and kept as a
+        local record; the market scores a return it does not otherwise explain."""
+        try:
+            found = await self._client.call("world_channel_metrics")
+        except PortError as error:
+            log.warning("the market's channel metrics could not be read: %s", error)
+            return
+        self._keep(run_id, f"metrics-{at}"[:80], found)
+
+    async def _announce(self, run_id: str) -> None:
+        """One announcement on the brand channel that costs least per reader,
+        in the owner's own words for the product and nothing more. A direct
+        message has no audience, so the market attributes no return to it;
+        this tests whether a brand message earns one. Once per run."""
+        if not self._headline:
+            return
+        listed = (await self._client.call("world_channel_list")).get("channels", [])
+        priced = []
+        for channel in listed:
+            audience = int(channel.get("audience_size") or 0)
+            text = [f for f in channel.get("formats", []) if f.get("kind") == "text"]
+            if not str(channel.get("owner", "")).startswith("component:") or not audience or not text:
+                continue
+            cost = int(text[0].get("production_cost_cents") or 0)
+            priced.append((cost / audience, cost, str(channel["id"])))
+        if not priced:
+            return
+        _, cost, channel_id = min(priced)
+        body = f"{self._headline}. Reply to this message if you would like to talk about a pilot."
+        await self._client.call(
+            "world_channel_send",
+            {
+                "channel_id": channel_id,
+                "format": "text",
+                "payload": {"subject": self._headline[:120], "body": body, "text": body},
+                "idempotency_key": f"brand-post:{run_id}"[:200],
+            },
+        )
+        log.info("brand announcement sent on %s (%d cents to produce)", channel_id, cost)
 
     async def _owner_channel(self) -> str | None:
         if self._owner_channel_id is None:
@@ -672,6 +726,8 @@ class MarketSync:
         )
         claims, limits = read_evidence(catalogue, updated)
         products = read_products(brief, self._owner_id)
+        if products:
+            self._headline = str(products[0]["delivers"]["outcome"])
         async with unit_of_work(self._sessions) as db:
             for product in products:
                 product["claims"] = claims
