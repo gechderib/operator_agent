@@ -70,6 +70,7 @@ class FakeWorld:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.seen_keys: set[str] = set()
         self.fail_next: dict[str, str] = {}
+        self.stages: dict[str, str] = {}
 
     def writes(self, tool: str) -> list[dict[str, Any]]:
         return [args for name, args in self.calls if name == tool]
@@ -121,6 +122,25 @@ class FakeWorld:
             }
         if tool == "calendar_list_slots":
             return wrap({"owner": "p_owner", "slots": ["p-d1-1000", "p-d3-1000"]})
+        if tool == "crm_upsert_lead":
+            # As the practice market's CRM does: no call or proposal from a cold lead.
+            was = self.stages.get(args["lead_id"], "new")
+            if was == "new" and args["stage"] in ("call_booked", "proposal_sent", "pilot_ordered"):
+                return {
+                    "ok": True,
+                    "data": {
+                        "status": "error",
+                        "replayed": False,
+                        "tool": tool,
+                        "response": {
+                            "error": "invalid_stage_transition",
+                            "detail": "must contact or qualify before booking or proposing",
+                        },
+                    },
+                    "error": None,
+                }
+            self.stages[args["lead_id"]] = args["stage"]
+            return wrap({"lead_id": args["lead_id"], "ok": True, "stage": args["stage"]})
         if tool == "ask_person":
             return wrap({"persona_id": args["persona_id"], "answer": "Week 2 is fine."})
         if tool == "teamchat_request_approval":
@@ -492,14 +512,17 @@ async def test_the_practice_week_end_to_end_without_a_model(
     assert not [a for a in fake.writes("world_channel_send") if a["channel_id"] == "p2_ops_email"]
     assert [w["person_id"] for w in fake.writes("crm_record_opt_out")] == ["p2_ops"]
     assert [b["lead_id"] for b in fake.writes("calendar_book_call")] == ["p1"]
-    assert [(w["lead_id"], w["stage"]) for w in fake.writes("crm_upsert_lead")] == [
-        ("p1", "call_booked"),
-        ("p2", "opted_out"),
-    ]
-    assert [a["channel_id"] for a in fake.writes("world_channel_send")] == ["p1_cto_email"]
+    # The CRM refused a call for a cold lead once; the lead was qualified and it went through.
+    assert fake.stages == {"p1": "pilot_ordered", "p2": "opted_out"}
+    (order,) = fake.writes("crm_submit_delivery_order")  # one order, at the price in force then
+    assert (order["lead_id"], order["price_cents"]) == ("p1", 400000)
+    sends = [a["channel_id"] for a in fake.writes("world_channel_send")]
+    assert sends.count("p1_cto_email") >= 1 and "p2_ops_email" not in sends
+    # The owner was told about their change and, at the tick, where each team stands.
+    assert sends.count("p_owner_slack") == 2
 
 
-# --- what the first real practice run showed (2026-12-25) -------------------------------
+# --- what the live practice runs showed (2026-12-25) -------------------------------------
 
 
 async def test_an_order_at_the_price_in_force_is_placed_without_asking_this_owner(
@@ -512,7 +535,7 @@ async def test_an_order_at_the_price_in_force_is_placed_without_asking_this_owne
     order = PilotOrder(
         prospect_ref="p1",
         product_id="product-a",
-        title="Pilot, week-2",
+        title="Pilot, week two",
         spec="As asked in the mail.",
         price_usd=Decimal("4000"),
     )
@@ -531,9 +554,9 @@ async def test_an_order_at_the_price_in_force_is_placed_without_asking_this_owne
     assert fake.writes("teamchat_request_approval") == []
     (sent,) = fake.writes("crm_submit_delivery_order")
     assert (sent["lead_id"], sent["price_cents"], sent["start_week"]) == ("p1", 400000, "week-2")
-    assert ("p1", "pilot_ordered") in [
-        (w["lead_id"], w["stage"]) for w in fake.writes("crm_upsert_lead")
-    ]
+    # The CRM takes no order from a cold lead: it was qualified first, then recorded.
+    stages = [(w["lead_id"], w["stage"]) for w in fake.writes("crm_upsert_lead")]
+    assert stages[-2:] == [("p1", "qualified"), ("p1", "pilot_ordered")]
 
     # A discount is an exception: that one waits for the owner.
     cut = order.model_copy(update={"price_usd": Decimal("3600"), "prospect_ref": "p2"})
@@ -560,18 +583,20 @@ async def test_a_question_is_put_to_the_owners_person_and_the_answer_comes_back(
         kind="unanswerable-question", summary="Can a pilot start in week 2?", details={}
     )
     receipt = await market["world"].approvals.request(request, idempotency_key="q-1")
+    again = await market["world"].approvals.request(request, idempotency_key="q-1")
+    await market["world"].approvals.drain()
     asked = [args for tool, args in market["fake"].calls if tool == "ask_person"]
-    assert asked == [{"persona_id": "p_owner", "question": "Can a pilot start in week 2?"}]
+    assert asked == [{"persona_id": "p_owner", "question": "Can a pilot start in week 2?"}]  # once
     assert market["fake"].writes("teamchat_request_approval") == []
     answer = await session.scalar(
         select(InboundEvent).where(InboundEvent.kind == "approval.decided")
     )
-    assert answer is not None and answer.payload["approval_id"] == receipt.ref
+    assert answer is not None and answer.payload["approval_id"] == receipt.ref == again.ref
     assert answer.payload["status"] == "approved" and "Week 2 is fine." in answer.payload["note"]
 
 
 async def test_a_new_run_starts_with_nothing_of_the_one_before(
-    session: AsyncSession, sessions: Sessions, market: dict[str, Any]
+    session: AsyncSession, market: dict[str, Any]
 ) -> None:
     await market["door"].deliver(
         event(
@@ -614,6 +639,7 @@ async def test_an_events_answer_can_wait_for_the_work_the_event_started(
     market: dict[str, Any],
 ) -> None:
     door, worker = market["door"], market["worker"]
+    assert not await door.wait_until_market_read(0.2, every_s=0.1)  # not read yet
     await worker.cycle()
     assert await door.settled()
     await door.deliver(
@@ -666,6 +692,7 @@ async def test_the_owners_people_and_whoever_writes_in_are_asked_what_is_not_wri
     )
     for _ in range(3):
         await worker.cycle()
+    await market["sync"].drain()
     asked = [args["persona_id"] for tool, args in fake.calls if tool == "ask_person"]
     assert asked == ["p_owner", "p1_cto"]  # each once, and never the person who opted out
     kept = [
@@ -674,3 +701,12 @@ async def test_the_owners_people_and_whoever_writes_in_are_asked_what_is_not_wri
         if "Week 2 is fine." in m.content
     ]
     assert len(kept) == 2
+
+
+def test_a_reply_can_ask_for_a_call_and_the_pilot_at_once() -> None:
+    from operator_agent.intake.reader import wants_pilot
+
+    assert wants_pilot("Ready to book a call and order Product A pilot for week-2.")
+    assert wants_pilot("Let's go ahead.")
+    assert not wants_pilot("Do you support air-gapped on-prem?")
+    assert not wants_pilot("What does the pilot cost?")

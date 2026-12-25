@@ -24,6 +24,7 @@ from operator_agent.db.tables import (
     OutboxAction,
     Person,
     RunSession,
+    Task,
 )
 from operator_agent.domain.enums import (
     ActionType,
@@ -80,6 +81,12 @@ async def _recipient(db: AsyncSession, action: OutboxAction) -> Recipient | None
     unanswered, last_sent_at = (
         await db.execute(select(func.count(), func.max(when)).where(*earlier))
     ).one()
+    if action.task_id is not None:
+        # An answer to what they just wrote is not a follow-up: the limits on
+        # unanswered messages and on the gap between them do not apply to it.
+        kind = await db.scalar(select(Task.kind).where(Task.id == action.task_id))
+        if kind == "reply":
+            unanswered, last_sent_at = 0, None
     return Recipient(
         contact_state=person.contact_state, unanswered=int(unanswered), last_sent_at=last_sent_at
     )

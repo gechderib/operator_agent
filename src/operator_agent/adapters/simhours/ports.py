@@ -11,7 +11,8 @@ from our own database by the action's key. Nothing is guessed from text.
 
 from __future__ import annotations
 
-import json
+import asyncio
+import logging
 import re
 from decimal import Decimal
 from typing import Any
@@ -27,6 +28,7 @@ from operator_agent.db.tables import (
     InboundEvent,
     OutboxAction,
     Person,
+    PipelineEntry,
     Prospect,
     RunSession,
 )
@@ -46,9 +48,10 @@ from operator_agent.domain.shapes import (
     PipelineUpdate,
     Receipt,
 )
-from operator_agent.ports import PortRejected
+from operator_agent.ports import PortError, PortRejected
 
 Sessions = async_sessionmaker[AsyncSession]
+log = logging.getLogger(__name__)
 
 # Our pipeline states in the words of the market's CRM.
 STAGE = {
@@ -78,7 +81,19 @@ _ORDER_STATUS = {
     "failed": OrderStatus.FAILED,
     "rejected": OrderStatus.FAILED,
 }
-_WEEK = re.compile(r"\bweek[\s-]?(\d{1,2})\b", re.IGNORECASE)
+_WEEK = re.compile(
+    r"\bweek[\s-]?(\d{1,2}|one|two|three|four|five|six|seven|eight)\b", re.IGNORECASE
+)
+_NUMBER = dict(zip(("one", "two", "three", "four", "five", "six", "seven", "eight"), range(1, 9), strict=True))
+
+
+def start_week(text: str) -> str:
+    """The start a pilot was asked for, as the market writes it. week-2 if unsaid."""
+    found = _WEEK.search(text)
+    if not found:
+        return "week-2"
+    word = found.group(1).lower()
+    return f"week-{_NUMBER.get(word, word)}"
 _REF_NAMES = (
     "approval_id", "order_id", "booking_id", "message_id", "content_id", "quote_id", "id", "ref",
 )  # fmt: skip
@@ -149,6 +164,19 @@ class SimHoursMail(_Port):
         return _receipt(await self._client.call("world_channel_send", args), idempotency_key)
 
 
+# The way forward. A state off this line (declined, opted out, with the owner)
+# is always recorded.
+_FORWARD = (
+    PipelineState.NEW,
+    PipelineState.RESEARCHED,
+    PipelineState.CONTACTED,
+    PipelineState.IN_CONVERSATION,
+    PipelineState.CALL_BOOKED,
+    PipelineState.PILOT_OFFERED,
+    PipelineState.PILOT_ORDERED,
+)
+
+
 class SimHoursPipeline(_Port):
     async def record(self, update: PipelineUpdate, *, idempotency_key: str) -> Receipt:
         if update.opted_out_person_ref:
@@ -160,16 +188,51 @@ class SimHoursPipeline(_Port):
             )
             if update.state is not PipelineState.OPTED_OUT:
                 return person  # a colleague may still be answered: the team stays open
-        answer = await self._client.call(
-            "crm_upsert_lead",
-            {
-                "lead_id": update.prospect_ref,
-                "stage": STAGE[update.state],
-                "reason": update.reason[:2000],
-                "idempotency_key": idempotency_key,
-            },
-        )
+        if await self._behind(update):
+            # Two records can leave in either order. The market's never goes back.
+            return Receipt(ref=idempotency_key, repeat=True)
+        stage = {
+            "lead_id": update.prospect_ref,
+            "stage": STAGE[update.state],
+            "reason": update.reason[:2000],
+            "idempotency_key": idempotency_key,
+        }
+        try:
+            answer = await self._client.call("crm_upsert_lead", stage)
+        except PortRejected as refused:
+            if refused.code != "invalid_stage_transition":
+                raise
+            # This CRM wants a lead contacted or qualified before a call or a
+            # proposal. They wrote in asking for it, which is what qualified means.
+            await self._client.call(
+                "crm_upsert_lead",
+                {
+                    "lead_id": update.prospect_ref,
+                    "stage": "qualified",
+                    "reason": "They wrote in and asked to go ahead.",
+                    "idempotency_key": f"{idempotency_key}:qualified"[:200],
+                },
+            )
+            answer = await self._client.call(
+                "crm_upsert_lead", {**stage, "idempotency_key": f"{idempotency_key}:again"[:200]}
+            )
         return _receipt(answer, idempotency_key)
+
+    async def _behind(self, update: PipelineUpdate) -> bool:
+        """True when our own record of this team is already further along."""
+        if update.state not in _FORWARD:
+            return False
+        async with unit_of_work(self._sessions) as db:
+            states = await db.scalars(
+                select(PipelineEntry.state)
+                .join(Prospect, Prospect.id == PipelineEntry.prospect_id)
+                .where(
+                    Prospect.owner_id == self._owner_id,
+                    Prospect.external_ref == update.prospect_ref,
+                )
+            )
+            furthest = max((_FORWARD.index(s) for s in states if s in _FORWARD), default=-1)
+        return furthest > _FORWARD.index(update.state)
 
     async def record_opt_out(self, person_ref: str, reason: str, *, idempotency_key: str) -> Receipt:
         answer = await self._client.call(
@@ -206,6 +269,13 @@ class SimHoursApprovals(_Port):
 
     _channel: str | None = None
     _personas: dict[str, str] | None = None
+    # True: a question to a person travels beside the work. False: in line.
+    ask_beside: bool = False
+
+    def __init__(self, client: WorldClient, sessions: Sessions, owner_id: str) -> None:
+        super().__init__(client, sessions, owner_id)
+        self._asked: set[str] = set()
+        self._questions: set[asyncio.Task[None]] = set()
 
     async def _owner_channel(self) -> str:
         if self._channel is None:
@@ -286,20 +356,44 @@ class SimHoursApprovals(_Port):
         put to the person. Their words come back as the decision's note, by
         the same road as any decision."""
         ref = f"asked-{idempotency_key}"[:200]
+        if ref not in self._asked:
+            self._asked.add(ref)
+            if self.ask_beside:
+                task = asyncio.create_task(self._ask_and_record(request, ref))
+                self._questions.add(task)
+                task.add_done_callback(self._questions.discard)
+            else:
+                await self._ask_and_record(request, ref)
+        return Receipt(ref=ref)
+
+    async def drain(self) -> None:
+        """Wait for every question already asked."""
+        while self._questions:
+            await asyncio.gather(*list(self._questions), return_exceptions=True)
+
+    async def _ask_and_record(self, request: ApprovalRequest, ref: str) -> None:
+        """Asked beside the work: a person answers when the market's clock
+        reaches them, which may be after the event in hand is answered. Their
+        answer is then written as the decision it is."""
         whom = await self._whom(request.summary)
         said = ""
         if whom is not None:
-            answer = await self._client.call(
-                "ask_person", {"persona_id": whom, "question": request.summary[:2000]}
-            )
+            try:
+                answer = await self._client.patient().call(
+                    "ask_person", {"persona_id": whom, "question": request.summary[:500]}
+                )
+            except PortError as error:
+                log.warning("%s could not be asked: %s", whom, error)
+                answer = {}
             said = next(
                 (
                     str(answer[name])
-                    for name in ("answer", "reply", "text", "response", "message", "content")
+                    for name in ("reply", "answer", "text", "response", "message", "content")
                     if isinstance(answer.get(name), str) and answer[name].strip()
                 ),
                 "",
-            ) or json.dumps({k: v for k, v in answer.items() if not k.startswith("_")})[:1500]
+            )
+        note = f"{whom} answered: {said}" if said else "Nobody answered. Decide without it."
         async with unit_of_work(self._sessions) as db:
             run = await db.scalar(
                 select(RunSession).where(
@@ -318,9 +412,7 @@ class SimHoursApprovals(_Port):
                         payload={
                             "approval_id": ref,
                             "status": "approved" if said else "rejected",
-                            "note": (f"{whom} answered: {said}" if said else "Nobody could be asked.")[
-                                :1000
-                            ],
+                            "note": note[:1000],
                         },
                         status=EventStatus.RECEIVED,
                     )
@@ -328,7 +420,6 @@ class SimHoursApprovals(_Port):
                         index_elements=[InboundEvent.run_id, InboundEvent.event_id]
                     )
                 )
-        return Receipt(ref=ref)
 
     async def _subject(self, waiting: OutboxAction | None) -> tuple[str | None, str | None]:
         """The lead and product an approval request is about."""
@@ -381,7 +472,6 @@ class SimHoursDelivery(_Port):
             )
             client_name = prospect.name if prospect else order.prospect_ref
             approval_ref = approval.external_ref if approval else None
-        week = _WEEK.search(f"{order.title} {order.spec}")
         order_id = "ord-" + re.sub(r"[^a-z0-9]+", "-", f"{order.prospect_ref}-{order.product_id}".lower())
         args: dict[str, Any] = {
             "order_id": order_id[:200],
@@ -389,7 +479,7 @@ class SimHoursDelivery(_Port):
             "product_id": order.product_id,
             "client_name": client_name[:200],
             "request_text": order.spec[:2000],
-            "start_week": f"week-{week.group(1)}" if week else "week-2",
+            "start_week": start_week(f"{order.title} {order.spec}"),
             "price_cents": cents(order.price_usd),
             "idempotency_key": idempotency_key,
         }

@@ -140,7 +140,7 @@ async def handle_mail(
             "event": str(event.id),
         },
     )
-    if form.intent is Intent.WANTS_PILOT:
+    if form.intent is Intent.WANTS_PILOT or form.wants_pilot:
         # They said yes. The order is prepared at once; it still waits for the owner.
         orderer = agent_for(ctx.registries, "task:prepare_order")
         if orderer is not None:

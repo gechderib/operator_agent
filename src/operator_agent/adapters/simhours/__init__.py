@@ -31,16 +31,18 @@ class SimHours:
 def build_simhours(settings: Settings, sessions: async_sessionmaker[AsyncSession]) -> SimHours:
     owner = settings.owner_id
     client = WorldClient(sessions, owner_id=owner, timeout_s=settings.port_timeout_s)
+    approvals = SimHoursApprovals(client, sessions, owner)
+    approvals.ask_beside = True
     world = World(
         # The run's time arrives with each event; the loop moves this clock to it.
         clock=SandboxClock(settings.sandbox_start_time),
         mail=SimHoursMail(client, sessions, owner),
         pipeline=SimHoursPipeline(client, sessions, owner),
         calendar=SimHoursCalendar(client, sessions, owner),
-        approvals=SimHoursApprovals(client, sessions, owner),
+        approvals=approvals,
         delivery=SimHoursDelivery(client, sessions, owner),
     )
-    return SimHours(world=world, market=MarketSync(client=client, sessions=sessions, owner_id=owner), client=client)
+    return SimHours(world=world, market=MarketSync(client=client, sessions=sessions, owner_id=owner, ask_beside=True), client=client)
 
 
 __all__ = ["MarketSync", "SimHours", "WorldClient", "build_simhours"]

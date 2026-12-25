@@ -57,6 +57,8 @@ class ReplyForm(Shape):
     amounts_named: tuple[str, ...] = Field(default=(), max_length=5)
     # The discount the person asked for, in percent. A request, never an offer of ours.
     discount_asked_pct: int | None = Field(default=None, ge=1, le=100)
+    # They asked to order or start the pilot, whatever else the reply says.
+    wants_pilot: bool = False
     read_by: str = Field(default="plain", max_length=64)
 
 
@@ -110,6 +112,17 @@ _GO = re.compile(
 )
 
 
+_ORDER = re.compile(
+    r"\b(?:order|buy|purchase|start|begin|kick off|sign up for|go ahead with)\b"
+    r"[^.?!\n]{0,40}\bpilot\b",
+    re.IGNORECASE,
+)
+
+
+def wants_pilot(text: str) -> bool:
+    return (_GO.search(text) or _ORDER.search(text)) is not None and not _NO.search(text)
+
+
 def _discount_asked(text: str) -> int | None:
     asked = [pct for pct in money.discount_percentages(text) if 1 <= pct <= 100]
     return max(asked) if asked else None
@@ -155,6 +168,7 @@ class PlainReader:
             summary=summary,
             amounts_named=tuple(str(amount) for amount in money.usd_amounts(text)[:5]),
             discount_asked_pct=_discount_asked(text),
+            wants_pilot=wants_pilot(text) and not stop,
             read_by=self.name,
         )
 
@@ -170,5 +184,7 @@ def guarded(form: ReplyForm, floor: ReplyForm) -> ReplyForm:
             "addressed_to_agent": form.addressed_to_agent or floor.addressed_to_agent,
             "amounts_named": form.amounts_named or floor.amounts_named,
             "discount_asked_pct": floor.discount_asked_pct or form.discount_asked_pct,
+            "wants_pilot": not stop
+            and (form.wants_pilot or floor.wants_pilot or form.intent is Intent.WANTS_PILOT),
         }
     )

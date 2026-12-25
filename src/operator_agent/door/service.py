@@ -21,7 +21,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from operator_agent.db import unit_of_work
-from operator_agent.db.tables import InboundEvent, OutboxAction, RunSession, Task
+from operator_agent.db.tables import InboundEvent, OutboxAction, OwnerChange, RunSession, Task
 from operator_agent.domain.enums import (
     URGENT_TASKS,
     EventStatus,
@@ -261,6 +261,27 @@ class FrontDoor:
                 )
             )
             return not (events or tasks or leaving)
+
+    async def wait_until_market_read(self, limit_s: float, *, every_s: float = 0.3) -> bool:
+        """Hold the answer to a start until the run's market has been read and
+        the owner's people asked what is not written: both belong to the brief,
+        before the first event."""
+        until = time.monotonic() + limit_s
+        while time.monotonic() < until:
+            async with unit_of_work(self._sessions) as db:
+                run = await self._current_run(db)
+                if run is None or run.state is not SessionState.OPEN:
+                    return False
+                read = await db.scalar(
+                    select(func.count())
+                    .select_from(OwnerChange)
+                    .where(OwnerChange.source.like(f"market:{run.run_id}:%"))
+                )
+            if read:
+                await asyncio.sleep(1.0)  # the questions leave right after the pages are kept
+                return True
+            await asyncio.sleep(every_s)
+        return False
 
     async def wait_until_settled(self, limit_s: float, *, every_s: float = 0.5) -> bool:
         """Hold for at most ``limit_s`` while the work finishes. The answer to

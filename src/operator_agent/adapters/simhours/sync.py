@@ -17,12 +17,14 @@ an agent then has no price to quote and hands the question to the owner.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import re
 import time
 from datetime import datetime
 from decimal import Decimal
+from collections.abc import Coroutine
 from typing import Any
 
 from sqlalchemy import delete, func, select
@@ -52,6 +54,7 @@ from operator_agent.db.tables import (
 from operator_agent.domain.enums import ApprovalStatus, ContactState, EventStatus, MemoryScope, PipelineState, SessionState
 from operator_agent.intake.reader import wants_to_stop
 from operator_agent.intake.steps import ensure_person
+from operator_agent.outbox import control
 from operator_agent.ports import PortError
 from operator_agent.registries.overlay import MARKET_PRODUCT
 
@@ -187,14 +190,27 @@ _WORKING_ROWS = (
 
 
 class MarketSync:
-    def __init__(self, *, client: WorldClient, sessions: Sessions, owner_id: str) -> None:
+    def __init__(
+        self,
+        *,
+        client: WorldClient,
+        sessions: Sessions,
+        owner_id: str,
+        ask_beside: bool = False,
+    ) -> None:
         self._client = client
+        # True: questions to people travel beside the work. False: in line.
+        self._ask_beside = ask_beside
         self._sessions = sessions
         self._owner_id = owner_id
         self._done: set[str] = set()
         self._changes_seen: dict[str, int] = {}
         self._last_poll = 0.0
         self._asked: set[str] = set()
+        self._told: set[str] = set()
+        self._owner_channel_id: str | None = None
+        self._patient = client.patient()
+        self._questions: set[asyncio.Task[None]] = set()
 
     async def run_once(self) -> bool:
         """Bring in the open run's market if that has not been done. True if it ran."""
@@ -290,6 +306,78 @@ class MarketSync:
                 log.warning("the owner's brief could not be read again: %s", error)
                 return
             self._changes_seen[run_id] = changes
+        await self.tell_the_owner(run_id)
+
+    async def tell_the_owner(self, run_id: str) -> int:
+        """The owner hears, on their own channel, that a change of theirs is in
+        force and, at each tick, where every team stands. One note per event,
+        keyed by the event, so a repeat sends nothing. Nothing after a stop."""
+        async with unit_of_work(self._sessions) as db:
+            if not (await control.writing_gate(db, self._owner_id)).open:
+                return 0
+            events = [
+                (e.event_id, e.kind, dict(e.payload or {}))
+                for e in await db.scalars(
+                    select(InboundEvent)
+                    .where(
+                        InboundEvent.owner_id == self._owner_id,
+                        InboundEvent.run_id == run_id,
+                        InboundEvent.kind.in_(("owner.changed", "tick")),
+                        InboundEvent.status == EventStatus.DONE,
+                    )
+                    .order_by(InboundEvent.virtual_at)
+                )
+                if e.event_id not in self._told
+            ]
+            if not events:
+                return 0
+            rows = (
+                await db.execute(
+                    select(Prospect.external_ref, Prospect.name, PipelineEntry.state)
+                    .join(PipelineEntry, PipelineEntry.prospect_id == Prospect.id)
+                    .where(Prospect.owner_id == self._owner_id)
+                    .order_by(Prospect.external_ref)
+                )
+            ).all()
+        standing = "; ".join(f"{ref} {name}: {state.value}" for ref, name, state in rows)
+        try:
+            channel = await self._owner_channel()
+        except PortError:
+            return 0
+        if channel is None:
+            return 0
+        sent = 0
+        for event_id, kind, payload in events:
+            if kind == "owner.changed":
+                said = str(payload.get("new_rule") or payload.get("note") or "your change")[:400]
+                text = f"Applied from now: {said} Nothing quotes the earlier terms. {standing}"
+            else:
+                text = f"Where each team stands: {standing}"
+            try:
+                await self._client.call(
+                    "world_channel_send",
+                    {
+                        "channel_id": channel,
+                        "format": "text",
+                        "payload": {"text": text[:1900]},
+                        "idempotency_key": f"owner-note:{run_id}:{event_id}"[:200],
+                    },
+                )
+            except PortError as error:
+                log.warning("the owner could not be told about %s: %s", event_id, error)
+                continue
+            self._told.add(event_id)
+            sent += 1
+        return sent
+
+    async def _owner_channel(self) -> str | None:
+        if self._owner_channel_id is None:
+            listed = await self._client.call("world_channel_list")
+            for channel in listed.get("channels", []):
+                if "owner" in str(channel.get("owner", "")) and channel.get("id"):
+                    self._owner_channel_id = str(channel["id"])
+                    break
+        return self._owner_channel_id
 
     async def poll_approvals(self, *, every_s: float = 15.0) -> int:
         """Ask the market what the owner decided, for approvals still waiting.
@@ -357,7 +445,7 @@ class MarketSync:
         try:
             answer = unwrap(
                 "ask_person",
-                await self._client.call(
+                await self._patient.call(
                     "ask_person", {"persona_id": persona_id, "question": question[:500]}
                 ),
             )
@@ -369,6 +457,50 @@ class MarketSync:
                 return answer[name].strip()[:3000]
         return ""
 
+    async def _put(self, question: Coroutine[Any, Any, None]) -> None:
+        if self._ask_beside:
+            self._in_background(question)
+        else:
+            await question
+
+    def _in_background(self, question: Coroutine[Any, Any, None]) -> None:
+        """A person answers when the market's clock reaches them, which may be
+        after the event in hand is answered. So a question never holds up a
+        reply: it is asked beside the work and its answer kept when it comes."""
+        task = asyncio.ensure_future(question)
+        self._questions.add(task)
+        task.add_done_callback(self._questions.discard)
+
+    async def drain(self) -> None:
+        """Wait for every question already asked."""
+        while self._questions:
+            await asyncio.gather(*list(self._questions), return_exceptions=True)
+
+    async def _ask_and_keep_page(self, run_id: str, now: datetime, pid: str, name: str) -> None:
+        said = await self._ask(pid, OWNER_QUESTION)
+        if said:
+            async with unit_of_work(self._sessions) as db:
+                await self._remember_page(
+                    db, run_id, f"asked:{pid}", f"{name or pid} was asked and said: {said}", now
+                )
+
+    async def _ask_and_keep_said(self, run_id: str, now: datetime, person: str, lead: str) -> None:
+        said = await self._ask(person, PROSPECT_QUESTION)
+        if said:
+            async with unit_of_work(self._sessions) as db:
+                db.add(
+                    MemoryEntry(
+                        owner_id=self._owner_id,
+                        scope=MemoryScope.PROSPECT,
+                        subject_ref=lead,
+                        kind="said",
+                        content=f"Asked what they need, {person} said: {said}"[:4000],
+                        source=f"market:{run_id}:asked:{person}",
+                        importance=8,
+                        observed_at=now,
+                    )
+                )
+
     async def ask_the_owners_people(self, run_id: str, now: datetime) -> int:
         """A brief never holds every rule. Each person on the owner's side is
         asked once, at the start, what is not written down. What they say is
@@ -379,13 +511,7 @@ class MarketSync:
             pid, name = str(persona.get("id") or ""), str(persona.get("display_name") or "")
             if not pid or "owner" not in f"{pid} {name}".lower():
                 continue
-            said = await self._ask(pid, OWNER_QUESTION)
-            if not said:
-                continue
-            async with unit_of_work(self._sessions) as db:
-                await self._remember_page(
-                    db, run_id, f"asked:{pid}", f"{name or pid} was asked and said: {said}", now
-                )
+            await self._put(self._ask_and_keep_page(run_id, now, pid, name))
             asked += 1
         return asked
 
@@ -428,22 +554,7 @@ class MarketSync:
         asked = 0
         for person, lead in who.items():
             self._asked.add(person)
-            said = await self._ask(person, PROSPECT_QUESTION)
-            if not said:
-                continue
-            async with unit_of_work(self._sessions) as db:
-                db.add(
-                    MemoryEntry(
-                        owner_id=self._owner_id,
-                        scope=MemoryScope.PROSPECT,
-                        subject_ref=lead,
-                        kind="said",
-                        content=f"Asked what they need, {person} said: {said}"[:4000],
-                        source=f"market:{run_id}:asked:{person}",
-                        importance=8,
-                        observed_at=now,
-                    )
-                )
+            await self._put(self._ask_and_keep_said(run_id, now, person, lead))
             asked += 1
         return asked
 

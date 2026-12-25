@@ -164,8 +164,8 @@ class RelayWorker:
         # never delays the answer.
         ack = asyncio.create_task(self._acknowledge(message_id))
         reply = self._as_reply(await self._answer(kind, tool, arguments))
-        if kind == "call" and tool == "deliver":
-            await self._hold(item)
+        if kind == "call" and tool in ("deliver", "start_session"):
+            await self._hold(item, tool)
         try:
             result = await self._client.call("endpoint_reply", {"message_id": message_id, **reply})
         finally:
@@ -179,7 +179,7 @@ class RelayWorker:
             item.get("delivery"),
         )
 
-    async def _hold(self, item: dict[str, Any]) -> None:
+    async def _hold(self, item: dict[str, Any], tool: str) -> None:
         """An event's answer waits for the work the event started, inside the
         time Sim Hours allows, so a reply lands before the clock moves on."""
         limit = getattr(self._door, "hold_s", 0.0)
@@ -190,7 +190,11 @@ class RelayWorker:
             limit = min(limit, (deadline - datetime.now(UTC)).total_seconds() - HOLD_MARGIN_S)
         except ValueError:
             limit = min(limit, 30.0)  # no deadline given: stay well inside the default
-        if limit > 0:
+        if limit <= 0:
+            return
+        if tool == "start_session":
+            await self._door.wait_until_market_read(min(limit, 30.0))
+        else:
             await self._door.wait_until_settled(limit)
 
     async def _answer(self, kind: str, tool: str | None, arguments: dict[str, Any]) -> Outcome:

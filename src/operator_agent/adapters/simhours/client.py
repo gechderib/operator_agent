@@ -7,6 +7,7 @@ needs nothing but the database. The token goes only into the request header.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -14,7 +15,7 @@ import httpx
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from operator_agent.adapters.mcp_client import McpClient, McpError
+from operator_agent.adapters.mcp_client import McpClient, McpError, redact
 from operator_agent.db import unit_of_work
 from operator_agent.db.tables import RunSession
 from operator_agent.domain.enums import SessionState
@@ -59,6 +60,13 @@ class WorldClient:
                     RunSession.owner_id == self._owner_id, RunSession.state == SessionState.OPEN
                 )
             )
+
+    def patient(self, timeout_s: float = 100.0) -> WorldClient:
+        """The same world, for a call that may take long: a question to a
+        person is answered when the market's own clock gets to it."""
+        return WorldClient(
+            self._sessions, owner_id=self._owner_id, transport=self._transport, timeout_s=timeout_s
+        )
 
     async def _connect(self) -> McpClient:
         async with unit_of_work(self._sessions) as db:
@@ -140,8 +148,18 @@ def unwrap(tool: str, answer: dict[str, Any]) -> dict[str, Any]:
         raise PortUnavailable(f"{tool}: {status}")
     if status not in ("ok", "success", "accepted", "replayed", "duplicate"):
         inner = data.get("response") if isinstance(data.get("response"), dict) else {}
-        message = str(inner.get("message") or inner.get("reason") or data.get("message") or status)
-        raise PortRejected(status, message[:300])
+        message = str(
+            inner.get("message")
+            or inner.get("reason")
+            or inner.get("error")
+            or data.get("message")
+            or data.get("error")
+            # Nothing named: the answer itself, so the reason is never lost.
+            or json.dumps(redact(data), default=str)
+        )
+        code = inner.get("error") if isinstance(inner.get("error"), str) else status
+        detail = inner.get("detail") if isinstance(inner.get("detail"), str) else message
+        raise PortRejected(str(code)[:64], str(detail)[:300])
     response = data.get("response", data)
     if not isinstance(response, dict):
         response = {"value": response}
