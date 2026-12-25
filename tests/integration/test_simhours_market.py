@@ -98,7 +98,8 @@ class FakeWorld:
             return wrap(
                 {
                     "leads": [
-                        {"lead_id": i, "company": c, "size": s, "stage": "new"} for i, c, s in leads
+                        {"lead_id": i, "company": c, "size": s, "stage": self.stages.get(i, "new")}
+                        for i, c, s in leads
                     ]
                 }
             )
@@ -633,6 +634,7 @@ async def test_a_new_run_starts_with_nothing_of_the_one_before(
     )
     for _ in range(3):
         await market["worker"].cycle()
+    market["fake"].stages.clear()  # a new run is a new market: its CRM starts empty
     await market["door"].start_session(
         StartSession.model_validate(
             {
@@ -860,8 +862,8 @@ async def test_a_small_team_waits_for_the_owners_yes_and_is_then_ordered_with_it
         await worker.cycle()
     # The market's CRM is told the figures now in force.
     (policy,) = fake.writes("crm_apply_owner_policy")
-    assert policy["min_free_company_size"] == 30
-    assert policy["min_price_cents"] <= 500000
+    # The floor is the price the owner just set, not the cheapest product's.
+    assert (policy["min_free_company_size"], policy["min_price_cents"]) == (30, 500000)
 
     def order(lead: str) -> OrderDraft:
         return OrderDraft(
@@ -927,3 +929,25 @@ def test_the_nearest_slot_still_ahead_is_taken_first() -> None:
     assert soonest(listed, 25) == ["d3-1000", "d5-1400", "d7-1100", "d18-1000", "d21-1400", "d24-1600"]  # fmt: skip
     assert soonest(["p-d1-1000", "p-d3-1000"], None) == ["p-d1-1000", "p-d3-1000"]
     assert soonest(["morning", "d2-0900"], 1) == ["d2-0900", "morning"]
+
+
+async def test_a_lead_is_qualified_once_however_many_steps_need_it(
+    market: dict[str, Any],
+) -> None:
+    """Graded market runs 1 and 2, MW-16 and MW-18: the same lead was marked
+    qualified twice, by two steps, and the market counted a duplicate."""
+    fake, world = market["fake"], market["world"]
+    call = CallRequest(prospect_ref="p1", person_ref="p1_cto", starts_at=DAY0 + timedelta(days=2))
+    await world.calendar.book_call(call, idempotency_key="call-a")
+    await world.calendar.book_call(call, idempotency_key="call-b")
+    order = PilotOrder(
+        prospect_ref="p1",
+        product_id="product-a",
+        title="Pilot, week two",
+        spec="As asked in the mail.",
+        price_usd=Decimal("4000"),
+    )
+    await world.delivery.submit_order(order, idempotency_key="order-a")
+    assert [(w["lead_id"], w["stage"]) for w in fake.writes("crm_upsert_lead")] == [
+        ("p1", "qualified")
+    ]

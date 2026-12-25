@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -73,6 +74,7 @@ log = logging.getLogger(__name__)
 # much later, this many more times, before it is recorded as failed.
 _LATER = timedelta(hours=6)
 _LATER_TRIES = 6
+_REAL_WAIT_S = 25.0
 
 
 _CONTACTS_A_PERSON = (ActionType.SEND_MAIL, ActionType.BOOK_CALL)
@@ -135,6 +137,7 @@ class Dispatcher:
         self._mode = mode
         self._timeout_s = timeout_s
         self._max_attempts = max_attempts
+        self._held: dict[Any, float] = {}
 
     # --- one pass ------------------------------------------------------------------
 
@@ -142,6 +145,7 @@ class Dispatcher:
         """Carry out what is ready for one owner, each action at most once per pass."""
         report = Report()
         tried: set[Any] = set()
+        await self._release_held()
         while len(tried) < limit:
             claimed = await self._claim(owner_id, tried, report)
             if claimed is None:
@@ -149,6 +153,21 @@ class Dispatcher:
             tried.add(claimed.action_id)
             await self._carry_out(claimed, report)
         return report
+
+    async def _release_held(self) -> None:
+        """Actions kept through an outage whose short real wait is over become
+        ready now, whatever the run's clock says."""
+        due = [key for key, at in self._held.items() if at <= time.monotonic()]
+        if not due:
+            return
+        for key in due:
+            del self._held[key]
+        async with unit_of_work(self._sessions) as db:
+            await db.execute(
+                update(OutboxAction)
+                .where(OutboxAction.id.in_(due), OutboxAction.status == OutboxStatus.READY)
+                .values(not_before=None)
+            )
 
     async def recover(self, owner_id: str) -> int:
         """After a restart: an action left in ``sending`` may or may not have
@@ -160,6 +179,18 @@ class Dispatcher:
                     OutboxAction.owner_id == owner_id, OutboxAction.status == OutboxStatus.SENDING
                 )
                 .values(status=OutboxStatus.READY)
+            )
+            # An action that was kept through an outage had a short real wait
+            # running in the process that stopped. It is tried again at once.
+            await db.execute(
+                update(OutboxAction)
+                .where(
+                    OutboxAction.owner_id == owner_id,
+                    OutboxAction.status == OutboxStatus.READY,
+                    OutboxAction.not_before.is_not(None),
+                    OutboxAction.last_error.like("%unavailable%"),
+                )
+                .values(not_before=None)
             )
             return int(result.rowcount or 0)
 
@@ -346,6 +377,9 @@ class Dispatcher:
                 action.status = OutboxStatus.READY
                 action.last_error = unavailable
                 action.not_before = now + _LATER
+                # A market's clock stands still between its events, and an outage
+                # often passes meanwhile: so it is also tried after a short real wait.
+                self._held[action.id] = time.monotonic() + _REAL_WAIT_S
                 self._trace(db, action, "retry", f"later: {unavailable}", now, claimed.run_id)
                 report.retry += 1
                 return

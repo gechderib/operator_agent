@@ -201,7 +201,8 @@ async def _open_approval(
     kind = verdict.approval_kind or "approval"
     summary = _summary(action, draft)
     if isinstance(draft, OrderDraft):
-        summary = f"{summary}. {verdict.text}"[:500]
+        why = " ".join(reason.text for reason in verdict.reasons if reason.code != "tool_tier")
+        summary = f"{summary}. {why}"[:500]
     db.add(
         Approval(
             owner_id=action.owner_id,

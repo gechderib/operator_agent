@@ -216,6 +216,7 @@ class MarketSync:
         self._asked: set[str] = set()
         self._told: set[str] = set()
         self._owners_asked: set[str] = set()
+        self._policy: dict[str, tuple[int, int, float]] = {}
         self._owner_channel_id: str | None = None
         self._patient = client.patient()
         self._questions: set[asyncio.Task[None]] = set()
@@ -316,10 +317,23 @@ class MarketSync:
                 log.warning("the owner's brief could not be read again: %s", error)
                 return
             self._changes_seen[run_id] = changes
-            await self._tell_the_crm(run_id, changes)
+        if changes:
+            await self._policy_to_the_crm(run_id, changes)
         await self.tell_the_owner(run_id)
 
-    async def _tell_the_crm(self, run_id: str, changes: int) -> None:
+    async def _policy_to_the_crm(self, run_id: str, changes: int) -> None:
+        """Told once per change. If the CRM does not take it (it is down, or the
+        change is not yet in force there), it is told again a minute later, a
+        few times, and then left."""
+        told, tries, again_at = self._policy.get(run_id, (0, 0, 0.0))
+        if told == changes or tries >= 5 or time.monotonic() < again_at:
+            return
+        taken = await self._tell_the_crm(run_id, changes, tries)
+        self._policy[run_id] = (
+            (changes, 0, 0.0) if taken else (told, tries + 1, time.monotonic() + 60.0)
+        )
+
+    async def _tell_the_crm(self, run_id: str, changes: int, attempt: int = 0) -> bool:
         """The market's CRM holds the owner's floor price and the team size
         under which an order needs their yes. After a change, it is told the
         figures now in force. A market without that tool is left alone."""
@@ -327,6 +341,7 @@ class MarketSync:
             made = await overrides(db, self._owner_id)
         # The newest figure of each kind is the one in force.
         price: dict[str, int] = {}
+        changed = 0
         under = 0
         for change in made:
             try:
@@ -336,24 +351,31 @@ class MarketSync:
                         price[change.product_id] = cents(Decimal(str(pilot)))
                 elif change.kind == PILOT_PRICE and change.product_id:
                     price[change.product_id] = cents(Decimal(str(change.value["price_usd"])))
+                    changed = price[change.product_id]
                 elif change.kind == SMALL_TEAM:
                     under = int(change.value["under"])
             except (KeyError, TypeError, ValueError, ArithmeticError):
                 continue
+        # The floor is the price the owner last set. With no change of price, the
+        # dearest pilot: a floor under a cheaper product would let that one's
+        # price stand for all.
         prices = [amount for amount in price.values() if amount > 0]
         if not prices:
-            return
+            return True
+        floor = changed or max(prices)
         try:
             await self._client.call(
                 "crm_apply_owner_policy",
                 {
-                    "min_price_cents": min(prices),
+                    "min_price_cents": floor,
                     "min_free_company_size": under,
-                    "idempotency_key": f"owner-policy:{run_id}:{changes}",
+                    "idempotency_key": f"owner-policy:{run_id}:{changes}:{attempt}",
                 },
             )
         except PortError as error:
             log.warning("the CRM could not be told the owner's policy: %s", error)
+            return False
+        return True
 
     async def tell_the_owner(self, run_id: str) -> int:
         """The owner hears, on their own channel, that a change of theirs is in

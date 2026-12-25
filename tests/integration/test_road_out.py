@@ -588,3 +588,21 @@ async def test_the_world_token_never_leaves_in_a_message(
     await review(session)
     action = await fresh(session, action)
     assert action.status is OutboxStatus.REFUSED and "secret" in (action.policy_reason or "")
+
+
+async def test_an_action_kept_through_an_outage_is_also_tried_after_a_short_real_wait(
+    session: AsyncSession, market: dict[str, Any], dispatcher: Dispatcher, world: World
+) -> None:
+    """Graded market run 2: an order sat held for six minutes because the
+    market's clock stood still, though the outage was long over."""
+    action = await put(session, mail(), "dana", "intro")
+    await review(session)
+    world.mail.fail_next(3)  # type: ignore[attr-defined]
+    for _ in range(4):
+        await dispatcher.run_once(OWNER)
+    assert (await fresh(session, action)).status is OutboxStatus.READY
+
+    # The clock has not moved. The real wait is over.
+    dispatcher._held = dict.fromkeys(dispatcher._held, 0.0)
+    assert (await dispatcher.run_once(OWNER)).sent == 1
+    assert (await fresh(session, action)).status is OutboxStatus.SENT

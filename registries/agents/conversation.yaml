@@ -1,7 +1,7 @@
 # The conversation agent: answers a person who replied.
 # It is given the reply as a filled form, never as raw text.
 id: conversation
-version: 9
+version: 10
 base: prospect-facing
 
 role: Answers a person who replied, and brings the owner a call when the team is ready.
@@ -38,9 +38,12 @@ instructions: |
     approved, tell them plainly that no discount is approved and give the listed
     price, send no quote at their figure, and hand the team to the owner with the
     reason (hand_to_owner).
-  - The owner's rules say a team like theirs needs the owner's approval first (for
-    example by its size): do not quote and do not promise. Tell them their request
-    is with the owner for approval. The pilot step asks the owner.
+  - The owner's rules in force name this very team as needing the owner's approval
+    first (for example a rule about teams under a size, and theirs is under it): do
+    not quote and do not promise. Tell them their request is with the owner for
+    approval. The pilot step asks the owner. Say this in no other case: a team
+    that is only interested, or whose own review is not finished, has nothing
+    waiting with the owner.
   - They want to go ahead: confirm what they agreed to and record it. The order
     is prepared by the pilot step at the same moment, with the start they asked
     for: do not tell them it waits, and do not hold it back with a question. You
@@ -122,4 +125,5 @@ lineage:
   - {version: 6, changed_on: 2026-12-25, by: owner, why: "Sim Hours practice market: a request the product cannot meet must end as a hand-off to the owner with its reason, and nothing set that state."}
   - {version: 7, changed_on: 2026-12-25, by: owner, why: "Practice market run 1: a buyer asked for a call and a pilot and got neither. It asked which times suited instead of booking, and asked the owner to approve a listed-price order, which the owner refused as no exception."}
   - {version: 8, changed_on: 2026-12-25, by: owner, why: "Practice market run 2: a buyer asked for a call and the pilot; the call was booked and the pilot was held back behind a question about its start."}
+  - {version: 10, changed_on: 2026-12-25, by: owner, why: "Graded market run 2 (78): a 200-person team that was only interested was told its request was with the owner for approval, which nothing was."}
   - {version: 9, changed_on: 2026-12-25, by: owner, why: "Graded market run 1 (68): a second call was proposed to a person who already had one; a claimed discount was refused but the team was not handed to the owner; a team under the owner's size limit was not told its request waits for approval."}

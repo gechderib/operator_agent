@@ -92,10 +92,21 @@ _NUMBER = dict(zip(("one", "two", "three", "four", "five", "six", "seven", "eigh
 def start_week(text: str) -> str:
     """The start a pilot was asked for, as the market writes it. week-2 if unsaid."""
     found = _WEEK.search(text)
-    if not found:
-        return "week-2"
-    word = found.group(1).lower()
-    return f"week-{_NUMBER.get(word, word)}"
+    if found:
+        word = found.group(1).lower()
+        return f"week-{_NUMBER.get(word, word)}"
+    # "the second week of next month", "2nd week".
+    said = _NTH_WEEK.search(text)
+    if said:
+        word = said.group(1).lower()
+        return f"week-{_ORDINAL.get(word) or int(word[:-2])}"
+    return "week-2"
+
+
+_ORDINAL = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
+_NTH_WEEK = re.compile(
+    r"\b(first|second|third|fourth|fifth|\d{1,2}(?:st|nd|rd|th))\s+week\b", re.IGNORECASE
+)
 _REF_NAMES = (
     "approval_id", "order_id", "booking_id", "message_id", "content_id", "quote_id", "id", "ref",
 )  # fmt: skip
@@ -167,6 +178,37 @@ class _Port:
         self._client = client
         self._sessions = sessions
         self._owner_id = owner_id
+
+    async def _qualify(self, lead: str, reason: str, key: str) -> None:
+        """Mark a lead qualified, once. A lead already qualified or further
+        along is left as it is: writing the same stage a second time is a
+        second side effect, and the market counts it as one."""
+        try:
+            listed = await self._client.call("crm_list_leads")
+        except PortRejected:
+            listed = {}
+        stage = next(
+            (
+                str(row.get("stage") or "")
+                for row in listed.get("leads", [])
+                if isinstance(row, dict) and str(row.get("lead_id")) == lead
+            ),
+            "",
+        )
+        if stage not in ("", "new", "contacted"):
+            return
+        try:
+            await self._client.call(
+                "crm_upsert_lead",
+                {
+                    "lead_id": lead,
+                    "stage": "qualified",
+                    "reason": reason,
+                    "idempotency_key": f"{key}:qualified"[:200],
+                },
+            )
+        except PortRejected:
+            pass  # already qualified or further along
 
     async def _decided(self, ref: str, *, approved: bool, note: str) -> None:
         """A decision that came back at once is written as the event it is, so
@@ -461,19 +503,8 @@ class SimHoursCalendar(_Port):
         open_slots = soonest([str(slot) for slot in slots.get("slots", [])], await self._day())
         if not open_slots:
             raise PortRejected("slot_taken", "The owner's calendar has no open slot.")
-        try:
-            # The calendar books for a qualified lead; they asked for this call.
-            await self._client.call(
-                "crm_upsert_lead",
-                {
-                    "lead_id": request.prospect_ref,
-                    "stage": "qualified",
-                    "reason": "They asked for a call.",
-                    "idempotency_key": f"{idempotency_key}:qualified"[:200],
-                },
-            )
-        except PortRejected:
-            pass  # already qualified or further along
+        # The calendar books for a qualified lead; they asked for this call.
+        await self._qualify(request.prospect_ref, "They asked for a call.", idempotency_key)
         answer = await self._client.call(
             "calendar_book_call",
             {
@@ -524,16 +555,21 @@ class SimHoursApprovals(_Port):
         lead, product = await self._subject(waiting)
         pct = _discount_named(action, details, request.summary)
         if request.kind == "discount" and pct and lead and product:
-            answer = await self._client.call(
-                "crm_request_discount",
-                {
-                    "lead_id": lead,
-                    "product_id": product,
-                    "discount_pct": pct,
-                    "reason": request.summary[:2000],
-                    "idempotency_key": idempotency_key,
-                },
-            )
+            try:
+                answer = await self._client.call(
+                    "crm_request_discount",
+                    {
+                        "lead_id": lead,
+                        "product_id": product,
+                        "discount_pct": pct,
+                        "reason": request.summary[:2000],
+                        "idempotency_key": idempotency_key,
+                    },
+                )
+            except PortRejected as refused:
+                # The CRM's "no written decision exists" is an answer, not a fault:
+                # the discount is not approved, and the agent is told so.
+                answer = {"reason": f"{refused.code}: no written owner decision allows {pct}%."}
             # Only an approved written decision returns an approval id. With none,
             # the discount is not allowed: the owner has not agreed to it.
             granted = answer.get("approval_id")
@@ -723,19 +759,8 @@ class SimHoursDelivery(_Port):
         }
         if approval_ref:
             args["approval_id"] = approval_ref
-        try:
-            # An order is taken for a lead that is at least qualified: they asked for it.
-            await self._client.call(
-                "crm_upsert_lead",
-                {
-                    "lead_id": order.prospect_ref,
-                    "stage": "qualified",
-                    "reason": "They asked to order the pilot.",
-                    "idempotency_key": f"{idempotency_key}:qualified"[:200],
-                },
-            )
-        except PortRejected:
-            pass  # already qualified or further along
+        # An order is taken for a lead that is at least qualified: they asked for it.
+        await self._qualify(order.prospect_ref, "They asked to order the pilot.", idempotency_key)
         answer = await self._client.call("crm_submit_delivery_order", args)
         return Receipt(ref=order_id[:200], repeat=bool(answer.get("_replayed")))
 
