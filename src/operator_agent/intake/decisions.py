@@ -15,11 +15,19 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from operator_agent.db.tables import Approval, InboundEvent, OutboxAction, OwnerChange
-from operator_agent.domain.enums import ActionType, MemoryScope, OutboxStatus
+from operator_agent.db.tables import (
+    Approval,
+    InboundEvent,
+    OutboxAction,
+    OwnerChange,
+    PipelineEntry,
+    Prospect,
+)
+from operator_agent.domain.enums import ActionType, MemoryScope, OutboxStatus, PipelineState
+from operator_agent.domain.shapes import PipelineUpdate
 from operator_agent.intake.payloads import Decision, OwnerEdit
 from operator_agent.intake.steps import Ctx, TryLater, agent_for, queue_task, remember
-from operator_agent.outbox import approvals, control, effective
+from operator_agent.outbox import PipelineDraft, approvals, control, effective, propose
 from operator_agent.registries import overlay
 
 _KEY_PREFIX = f"{ActionType.REQUEST_APPROVAL.value}:"
@@ -69,6 +77,83 @@ def _as_draft_change(action_type: ActionType, edit: dict[str, Any]) -> dict[str,
     top = {name: edit[name] for name in ("discount_pct", "claims") if name in edit}
     inner = {name: value for name, value in edit.items() if name not in top}
     return {**top, part: inner} if inner else top
+
+
+async def _order_refused(
+    db: AsyncSession,
+    event: InboundEvent,
+    ctx: Ctx,
+    order: OutboxAction,
+    note: str,
+    result: dict[str, Any],
+) -> None:
+    """The owner said no to an order. The team is not dropped and not left as
+    it was: it is with the owner, here and in the market's record, with the
+    reason; and the planner is told, so the person hears where they stand."""
+    if order.prospect_id is None:
+        return
+    prospect = await db.get(Prospect, order.prospect_id)
+    if prospect is None:
+        return
+    reason = "The owner did not approve the pilot order for this team. " + (
+        f"Their note: {note}" if note else "They gave no note."
+    )
+    moved = await db.execute(
+        update(PipelineEntry)
+        .where(
+            PipelineEntry.owner_id == event.owner_id,
+            PipelineEntry.prospect_id == prospect.id,
+            PipelineEntry.state.not_in(
+                (
+                    PipelineState.OPTED_OUT,
+                    PipelineState.DECLINED,
+                    PipelineState.PILOT_ORDERED,
+                    PipelineState.WITH_OWNER,
+                )
+            ),
+        )
+        .values(
+            state=PipelineState.WITH_OWNER,
+            reason=reason[:1000],
+            state_changed_at=event.virtual_at,
+            next_action=None,
+            next_due_at=None,
+        )
+    )
+    if moved.rowcount:
+        await propose(
+            db,
+            owner_id=event.owner_id,
+            draft=PipelineDraft(
+                update=PipelineUpdate(
+                    prospect_ref=prospect.external_ref,
+                    state=PipelineState.WITH_OWNER,
+                    reason=reason[:1000],
+                )
+            ),
+            key_parts=(prospect.id, "with_owner", "order-refused", order.id),
+            created_by="system",
+            now=event.virtual_at,
+            product_id=order.product_id,
+        )
+    agent = agent_for(ctx.registries, "event:approval.decided")
+    if agent is not None:
+        await queue_task(
+            db,
+            event,
+            kind="approval_decided",
+            agent=agent,
+            dedupe_key=f"order-refused:{order.id}",
+            prospect_id=order.prospect_id,
+            person_id=order.person_id,
+            payload={
+                **result,
+                "kind": "pilot-order",
+                "note": "The owner did not approve this team's pilot order, so no order is "
+                "placed and the team is with the owner. Have the person told plainly, once: "
+                f"no order is placed and the owner will be in touch. Owner's note: {note}",
+            },
+        )
 
 
 async def handle_approval(
@@ -127,6 +212,8 @@ async def handle_approval(
                 person_id=action.person_id,
                 payload={**result, "kind": approval.kind, "note": decision.note or ""},
             )
+    if waiting.action_type is ActionType.SUBMIT_ORDER and not decision.approved:
+        await _order_refused(db, event, ctx, waiting, decision.note or "", result)
     if result["edited"] or not decision.approved:
         # What the owner changed or refused is a lesson for later drafts.
         changed = ", ".join(sorted(_leaves(edit))) if result["edited"] and edit else ""

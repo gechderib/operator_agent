@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from operator_agent.db.tables import (
@@ -23,6 +23,7 @@ from operator_agent.db.tables import (
     Order,
     OutboxAction,
     Person,
+    PipelineEntry,
     Prospect,
     RunSession,
     Task,
@@ -33,12 +34,20 @@ from operator_agent.domain.enums import (
     Mode,
     OrderStatus,
     OutboxStatus,
+    PipelineState,
     PolicyTier,
     ToolName,
 )
-from operator_agent.domain.shapes import ApprovalRequest
+from operator_agent.domain.shapes import ApprovalRequest, PipelineUpdate
 from operator_agent.outbox import control, effective, trace
-from operator_agent.outbox.drafts import ApprovalDraft, Draft, MailDraft, OrderDraft, read_draft
+from operator_agent.outbox.drafts import (
+    ApprovalDraft,
+    Draft,
+    MailDraft,
+    OrderDraft,
+    PipelineDraft,
+    read_draft,
+)
 from operator_agent.outbox.policy import Facts, Recipient, Verdict, check
 from operator_agent.outbox.propose import propose
 from operator_agent.registries import Product, Registries
@@ -77,11 +86,22 @@ async def _team_size(db: AsyncSession, action: OutboxAction) -> int | None:
         return None
 
 
-async def _answers_them(db: AsyncSession, action: OutboxAction) -> bool:
-    if action.task_id is None:
+async def _owner_agreed(db: AsyncSession, action: OutboxAction) -> bool:
+    """Whether the owner has approved an order for this action's team."""
+    if action.prospect_id is None:
         return False
-    kind = await db.scalar(select(Task.kind).where(Task.id == action.task_id))
-    return kind in _ANSWERS or kind == "approval_decided"
+    found = await db.scalar(
+        select(Approval.id)
+        .join(OutboxAction, OutboxAction.id == Approval.action_id)
+        .where(
+            Approval.owner_id == action.owner_id,
+            Approval.status == ApprovalStatus.APPROVED,
+            OutboxAction.prospect_id == action.prospect_id,
+            OutboxAction.action_type == ActionType.SUBMIT_ORDER,
+        )
+        .limit(1)
+    )
+    return found is not None
 
 
 async def _recipient(db: AsyncSession, action: OutboxAction) -> Recipient | None:
@@ -176,7 +196,7 @@ async def gather_facts(
         product=product,
         open_orders=open_orders,
         team_size=await _team_size(db, action),
-        answers_them=await _answers_them(db, action),
+        owner_agreed=await _owner_agreed(db, action),
         secrets=tuple(token for token in tokens if token),
     )
 
@@ -232,6 +252,63 @@ async def _open_approval(
     )
 
 
+_SETTLED = (
+    PipelineState.OPTED_OUT,
+    PipelineState.DECLINED,
+    PipelineState.PILOT_ORDERED,
+    PipelineState.WITH_OWNER,
+)
+
+
+async def _with_the_owner(
+    db: AsyncSession, action: OutboxAction, verdict: Verdict, now: datetime
+) -> None:
+    """An order held because a rule of the owner's makes this team an
+    exception. From this moment the team is with the owner, here and in the
+    market's record, whatever the owner goes on to answer: graded market run 3
+    left such a team marked as if it had never written (MW-17)."""
+    if action.prospect_id is None:
+        return
+    if not any(reason.code == "small_team_needs_owner" for reason in verdict.reasons):
+        return
+    prospect = await db.get(Prospect, action.prospect_id)
+    if prospect is None:
+        return
+    why = " ".join(reason.text for reason in verdict.reasons if reason.code != "tool_tier")
+    reason = f"The pilot order waits for the owner's written approval. {why}"[:1000]
+    moved = await db.execute(
+        update(PipelineEntry)
+        .where(
+            PipelineEntry.owner_id == action.owner_id,
+            PipelineEntry.prospect_id == prospect.id,
+            PipelineEntry.state.not_in(_SETTLED),
+        )
+        .values(
+            state=PipelineState.WITH_OWNER,
+            reason=reason,
+            state_changed_at=now,
+            next_action=None,
+            next_due_at=None,
+        )
+    )
+    if moved.rowcount:
+        await propose(
+            db,
+            owner_id=action.owner_id,
+            draft=PipelineDraft(
+                update=PipelineUpdate(
+                    prospect_ref=prospect.external_ref,
+                    state=PipelineState.WITH_OWNER,
+                    reason=reason,
+                )
+            ),
+            key_parts=(prospect.id, "with_owner", "order-held", action.id),
+            created_by=SYSTEM,
+            now=now,
+            product_id=action.product_id,
+        )
+
+
 async def review_one(
     db: AsyncSession,
     registries: Registries,
@@ -264,6 +341,8 @@ async def review_one(
     elif verdict.tier is PolicyTier.WAIT_FOR_OWNER:
         action.status = OutboxStatus.WAITING_OWNER
         await _open_approval(db, action, draft, verdict, now)
+        if isinstance(draft, OrderDraft):
+            await _with_the_owner(db, action, verdict, now)
     else:
         action.status = OutboxStatus.READY
 

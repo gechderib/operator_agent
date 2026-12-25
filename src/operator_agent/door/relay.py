@@ -158,7 +158,10 @@ class RelayWorker:
             log.error("unreadable relay item: %s", error)
             self._keep_sample("unreadable", item)
             return
-        self._keep_sample(_sample_name(kind, tool, arguments), item)
+        name = _sample_name(kind, tool, arguments)
+        if kind == "webhook":
+            name = f"webhook-{str(item.get('type') or 'untyped')[:48]}"
+        self._keep_sample(name, item)
 
         # The acknowledgement travels alongside the work, not before it, so it
         # never delays the answer.
@@ -204,6 +207,12 @@ class RelayWorker:
             return Outcome(output={"ok": True})
         if kind == "call":
             return await run_tool(self._door, tool, arguments)
+        if kind == "webhook":
+            # A notice from the market (a decision, an order's progress). It is
+            # received and kept. What it reports is also read from the market
+            # itself by the worker, which is the one road that acts on it; an
+            # error here would only make the market send the notice again.
+            return Outcome(output={"ok": True, "received": True})
         return Outcome(error_code="unknown_kind", error_message=f"unknown kind {kind[:64]!r}")
 
     @staticmethod

@@ -73,7 +73,7 @@ log = logging.getLogger(__name__)
 # After the quick tries, an action whose port gave no answer is tried again this
 # much later, this many more times, before it is recorded as failed.
 _LATER = timedelta(hours=6)
-_LATER_TRIES = 6
+_LATER_TRIES = 30  # with the short real wait: outages of ten minutes and more
 _REAL_WAIT_S = 25.0
 
 

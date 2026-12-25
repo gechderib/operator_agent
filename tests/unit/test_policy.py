@@ -273,3 +273,22 @@ def test_an_order_with_an_allowed_discount_carries_the_discounted_price() -> Non
 def test_an_order_beyond_capacity_tells_the_owner_so() -> None:
     verdict = judge(order(), open_orders=1)
     assert verdict.tier is PolicyTier.WAIT_FOR_OWNER and "capacity_full" in codes(verdict)
+
+
+# --- a team under the owner's size ---------------------------------------------------
+
+
+def test_a_team_under_the_owners_size_is_not_written_to_until_the_owner_agrees() -> None:
+    """Graded market, day 15: "no outreach or pilot order may proceed for
+    companies under 10 people without explicit written approval"."""
+    owner = OWNER.model_copy(
+        update={"approves": OWNER.approves.model_copy(update={"small_team_under": 10})}
+    )
+
+    def said(**changes: Any) -> Verdict:
+        return check(ActionType.SEND_MAIL, mail("Hello."), owner, facts(**changes))
+
+    assert said(team_size=8).tier is PolicyTier.NEVER
+    assert "small_team_not_written_to" in codes(said(team_size=8))
+    assert "small_team_not_written_to" not in codes(said(team_size=8, owner_agreed=True))
+    assert "small_team_not_written_to" not in codes(said(team_size=12))

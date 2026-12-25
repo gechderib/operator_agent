@@ -242,7 +242,7 @@ async def test_a_service_that_stays_down_is_tried_again_later_and_only_then_fail
 ) -> None:
     action = await put(session, mail(), "dana", "intro")
     await review(session)
-    world.mail.fail_next(50)  # type: ignore[attr-defined]
+    world.mail.fail_next(60)  # type: ignore[attr-defined]
 
     # Three quick tries. The third does not give up: the action is kept for later.
     outcomes = [await dispatcher.run_once(OWNER) for _ in range(4)]
@@ -253,12 +253,12 @@ async def test_a_service_that_stays_down_is_tried_again_later_and_only_then_fail
 
     # The clock moves on; each later try is one more attempt, then it fails.
     failed = 0
-    for _ in range(8):
+    for _ in range(40):
         world.clock.advance(timedelta(hours=7))  # type: ignore[attr-defined]
         failed += (await dispatcher.run_once(OWNER)).failed
     action = await fresh(session, action)
     assert failed == 1
-    assert action.status is OutboxStatus.FAILED and action.attempts == 9
+    assert action.status is OutboxStatus.FAILED and action.attempts == 33
     assert world.mail.sent == []  # type: ignore[attr-defined]
 
 

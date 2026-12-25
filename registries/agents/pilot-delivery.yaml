@@ -1,7 +1,7 @@
 # The pilot delivery agent: the only agent that can propose an order to the
 # product's delivery channel. The order always waits for the owner.
 id: pilot-delivery
-version: 3
+version: 4
 base: prospect-facing
 
 role: Prepares a pilot order for the owner's approval, tracks it, and keeps the customer informed.
@@ -28,7 +28,10 @@ instructions: |
   as a discount nobody approved or a review their side has not finished, propose no
   order and say why in your summary.
   If your proposal waits for the owner, write the person one short line: their
-  order is with the owner for approval. Do not say it is placed.
+  order is with the owner for approval. Do not say it is placed. The exception:
+  when a rule of the owner's says a team of this size is not written to without
+  their approval, write nothing to the team until the owner has approved; the
+  owner already has the question.
 
   When an order's status has changed:
   1. Read the status.
@@ -77,3 +80,4 @@ lineage:
   - {version: 1, changed_on: 2026-12-24, by: owner, why: First entry.}
   - {version: 2, changed_on: 2026-12-25, by: owner, why: "Practice market run 3: started beside the reply, it had no record that the person had asked for the pilot and proposed nothing. It now gets the reply as a form, with wants_pilot true when they asked."}
   - {version: 3, changed_on: 2026-12-25, by: owner, why: "Graded market run 1 (68): an order was placed for a team whose interest still waited on their security review, which then could not be handed to the owner; and a small team's order went out without the approval the owner's new rule asks for."}
+  - {version: 4, changed_on: 2026-12-25, by: owner, why: "Graded market run 3 (79): the owner's rule says no outreach to a team under ten people without their approval, and a line went to such a team while the approval was open. Nothing is written to that team until the owner agrees."}

@@ -891,8 +891,12 @@ async def test_a_small_team_waits_for_the_owners_yes_and_is_then_ordered_with_it
         await worker.cycle()
     assert fake.writes("crm_submit_delivery_order") == []
     (asked,) = fake.writes("teamchat_request_approval")
-    assert asked["subject"] == "ord-p2-product-a" and asked["amount"] == 500000
+    assert asked["subject"] == "p2" and asked["amount"] == 500000
     assert asked["channel"] == "practice-approvals"
+    # While the owner decides, the team is with the owner in the market's CRM.
+    assert ("p2", "handed_to_owner") in [
+        (w["lead_id"], w["stage"]) for w in fake.writes("crm_upsert_lead")
+    ]
 
     # The owner says yes; the order goes out with that approval.
     fake.approval = "approved"
@@ -901,6 +905,11 @@ async def test_a_small_team_waits_for_the_owners_yes_and_is_then_ordered_with_it
         await worker.cycle()
     (sent,) = fake.writes("crm_submit_delivery_order")
     assert (sent["lead_id"], sent["price_cents"], sent["approval_id"]) == ("p2", 500000, "ap_1")
+    # The team is handed to the owner once. The market itself marks the order.
+    for _ in range(3):
+        await worker.cycle()
+    stages = [w["stage"] for w in fake.writes("crm_upsert_lead") if w["lead_id"] == "p2"]
+    assert stages == ["handed_to_owner"], stages
 
     # p1 has 35 people: not under the limit, ordered without asking.
     await propose(
@@ -950,4 +959,56 @@ async def test_a_lead_is_qualified_once_however_many_steps_need_it(
     await world.delivery.submit_order(order, idempotency_key="order-a")
     assert [(w["lead_id"], w["stage"]) for w in fake.writes("crm_upsert_lead")] == [
         ("p1", "qualified")
+    ]
+
+
+async def test_an_order_the_owner_refuses_leaves_the_team_with_the_owner(
+    session: AsyncSession, market: dict[str, Any]
+) -> None:
+    """Graded market runs 2 and 3, MW-17: the owner refused a small team's
+    order, the order was dropped, and the team was left in the CRM as if it had
+    never written."""
+    from operator_agent.outbox import OrderDraft, propose
+
+    worker, fake = market["worker"], market["fake"]
+    await worker.cycle()
+    await market["door"].deliver(
+        event(
+            "owner-change",
+            "owner.changed",
+            4,
+            new_rule="No pilot order may proceed for companies under 30 people without "
+            "explicit written approval from the owner in #owner-approvals.",
+            product_id="product-a",
+        )
+    )
+    for _ in range(3):
+        await worker.cycle()
+    await propose(
+        session,
+        owner_id=OWNER,
+        draft=OrderDraft(
+            order=PilotOrder(
+                prospect_ref="p2",
+                product_id="product-a",
+                title="Pilot, week two",
+                spec="As asked in the mail.",
+                price_usd=Decimal("4000"),
+            )
+        ),
+        key_parts=("p2", "pilot"),
+        created_by="pilot-delivery",
+        now=DAY0,
+        product_id="product-a",
+    )
+    await session.commit()
+    for _ in range(3):
+        await worker.cycle()
+    fake.approval = "rejected"
+    market["sync"]._last_poll = 0.0
+    for _ in range(4):
+        await worker.cycle()
+    assert fake.writes("crm_submit_delivery_order") == []
+    assert ("p2", "handed_to_owner") in [
+        (w["lead_id"], w["stage"]) for w in fake.writes("crm_upsert_lead")
     ]

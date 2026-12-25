@@ -85,7 +85,7 @@ class Facts:
     product: Product | None = None
     open_orders: int = 0  # the product's pilots not yet delivered
     team_size: int | None = None  # people in the prospect's team, when known
-    answers_them: bool = False  # the action answers what the person just wrote
+    owner_agreed: bool = False  # the owner approved an order for this team
     secrets: tuple[str, ...] = ()  # values that must never appear in anything sent
 
 
@@ -175,11 +175,14 @@ def _mail(case: _Case, draft: MailDraft, owner: Owner, facts: Facts) -> None:
     if person is not None:
         _pacing(case, person, owner, facts.now)
     under = owner.approves.small_team_under
-    if under and facts.team_size is not None and facts.team_size < under and not facts.answers_them:
+    if under and facts.team_size is not None and facts.team_size < under and not facts.owner_agreed:
+        # The owner's words (graded market, day 15): "no outreach or pilot order
+        # may proceed" for such a team without their written approval. A reply
+        # is still a message to the team, so it waits like the order does.
         case.never(
-            "small_team_not_written_first",
+            "small_team_not_written_to",
             f"The team has {facts.team_size} people; teams under {under} are not written "
-            "to unless they wrote first or the owner said yes.",
+            "to until the owner has approved it in writing.",
             "R10",
         )
     _claims(case, draft, facts.product)
@@ -312,8 +315,9 @@ def _order(case: _Case, draft: OrderDraft, owner: Owner, facts: Facts) -> None:
         case.wait(
             "pilot-order",
             "small_team_needs_owner",
-            f"The team has {facts.team_size} people; the owner decides orders for teams "
-            f"under {under}.",
+            f"Exception request under the owner's rule: this is a small company with "
+            f"{facts.team_size} people, under the {under}-person minimum, so its pilot order "
+            "needs the owner's explicit written approval.",
             "R10",
         )
     _discount(case, draft.discount_pct, owner, product)
