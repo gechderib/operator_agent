@@ -61,7 +61,7 @@ class WorldClient:
                 )
             )
 
-    def patient(self, timeout_s: float = 100.0) -> WorldClient:
+    def patient(self, timeout_s: float = 150.0) -> WorldClient:
         """The same world, for a call that may take long: a question to a
         person is answered when the market's own clock gets to it."""
         return WorldClient(
