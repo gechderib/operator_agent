@@ -447,8 +447,7 @@ class MarketSync:
                 continue
             self._told.add(event_id)
             sent += 1
-            if kind == "tick":
-                await self._keep_metrics(run_id, event_id)
+            await self._keep_metrics(run_id, event_id)
         return sent
 
     async def _keep_metrics(self, run_id: str, at: str) -> None:
@@ -463,7 +462,7 @@ class MarketSync:
         self._keep(run_id, f"metrics-{at}"[:80], found)
 
     async def _announce(self, run_id: str) -> None:
-        """One announcement on the brand channel that costs least per reader,
+        """One announcement on the public brand channel that costs least per reader,
         in the owner's own words for the product and nothing more. A direct
         message has no audience, so the market attributes no return to it;
         this tests whether a brand message earns one. Once per run."""
@@ -476,11 +475,18 @@ class MarketSync:
             text = [f for f in channel.get("formats", []) if f.get("kind") == "text"]
             if not str(channel.get("owner", "")).startswith("component:") or not audience or not text:
                 continue
+            if str(channel.get("mode")) == "direct":
+                # Practice run of 2026-12-25: a brand mailing list counted no
+                # reader and no return, exactly like a person's own mailbox.
+                continue
             cost = int(text[0].get("production_cost_cents") or 0)
-            priced.append((cost / audience, cost, str(channel["id"])))
+            # The kind that earned a return in the practice run of 2026-12-26
+            # (a LinkedIn post) comes first; then the least cost per reader.
+            proven = 0 if "linkedin-post" in str(channel.get("kind")) else 1
+            priced.append((proven, cost / audience, cost, str(channel["id"])))
         if not priced:
             return
-        _, cost, channel_id = min(priced)
+        _, _, cost, channel_id = min(priced)
         body = f"{self._headline}. Reply to this message if you would like to talk about a pilot."
         await self._client.call(
             "world_channel_send",
