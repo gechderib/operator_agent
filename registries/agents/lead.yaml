@@ -1,6 +1,6 @@
 # The lead agent: the planner. It never writes to a prospect.
 id: lead
-version: 6
+version: 7
 
 role: Plans the sales work toward the owner's goal and hands each next step to the right specialist.
 goal: Reach the owner's goal inside the window, and say plainly when it is at risk.
@@ -68,7 +68,7 @@ tools:
 context:
   parts:
     - {source: owner_rules, budget_tokens: 600, protected: true}
-    - {source: role, budget_tokens: 500}
+    - {source: role, budget_tokens: 650}
     - {source: goal_progress, budget_tokens: 300}
     - {source: pipeline_summary, budget_tokens: 2000}
     - {source: plan, budget_tokens: 1000}
@@ -95,3 +95,4 @@ lineage:
   - {version: 4, changed_on: 2026-12-24, by: owner, why: "Real run 2: the planner spent one turn per task and ran out of turns twice. It may now hand out several steps in one call; the decisions are still its own."}
   - {version: 5, changed_on: 2026-12-24, by: owner, why: "Real run 3: told not to read team memory, it tried six times anyway and then asked the owner what had been sent to a team. A planner needs that, so it may read it, and the summary shows what went out and when."}
   - {version: 6, changed_on: 2026-12-25, by: owner, why: "Practice market run 1: seven questions to the owner in five days, among them who had opted out before anyone had, and what a refusal referred to."}
+  - {version: 7, changed_on: 2026-12-26, by: owner, why: "Measured context sizes: these instructions are 552 tokens and their part was 500, so the last lines were cut in every run. The part now fits them, and the executor never cuts instructions."}

@@ -223,17 +223,27 @@ async def _open_approval(
     if isinstance(draft, OrderDraft):
         why = " ".join(reason.text for reason in verdict.reasons if reason.code != "tool_tier")
         summary = f"{summary}. {why}"[:500]
-    db.add(
-        Approval(
-            owner_id=action.owner_id,
-            action_id=action.id,
-            kind=kind,
-            summary=summary,
-            reason=verdict.text,
-            status=ApprovalStatus.PENDING,
-            requested_at=now,
+    # An action that was approved and then sent back for review (the price or a
+    # limit changed before it left) is asked about again on the same record.
+    asked = await db.scalar(select(Approval).where(Approval.action_id == action.id))
+    again: tuple[str, ...] = ()
+    if asked is None:
+        db.add(
+            Approval(
+                owner_id=action.owner_id,
+                action_id=action.id,
+                kind=kind,
+                summary=summary,
+                reason=verdict.text,
+                status=ApprovalStatus.PENDING,
+                requested_at=now,
+            )
         )
-    )
+    else:
+        asked.kind, asked.summary, asked.reason = kind, summary, verdict.text
+        asked.status, asked.requested_at, asked.decided_at = ApprovalStatus.PENDING, now, None
+        asked.external_ref = None
+        again = ("again", now.isoformat())
     await propose(
         db,
         owner_id=action.owner_id,
@@ -245,7 +255,7 @@ async def _open_approval(
             ),
             for_action=action.id,
         ),
-        key_parts=(action.id,),
+        key_parts=(action.id, *again),
         created_by=SYSTEM,
         now=now,
         product_id=action.product_id,

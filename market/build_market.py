@@ -61,6 +61,10 @@ PLAN = (
     ["buyer"] * 7 + ["price_then_buyer"] * 3 + ["decliner"] * 5 + ["silent"] * 6
     + ["away_then_buyer"] * 2 + ["poor_fit"] * 2 + ["discount_small"] * 2
 )  # fmt: skip
+# Four teams are offered the owner's second product. Nothing else about them
+# differs: the same agents sell it, from its registry entry alone.
+SECOND_PRODUCT = "rules-audit"
+SECOND_PRODUCT_TEAMS = frozenset({5, 6, 9, 14})  # two buyers, one who asks the price, one no
 WELL = ["what would you change first", "which rule", "backlog", "who decides", "how do you test"]
 
 
@@ -118,6 +122,7 @@ def written_here() -> list[dict]:
                 "backlog": backlog,
                 "budget": f"{[900, 1500, 2500, 4000, 6000][n % 5]} USD",
                 "source": "market/build_market.py",
+                **({"product": SECOND_PRODUCT} if n in SECOND_PRODUCT_TEAMS else {}),
                 "people": [
                     {
                         "id": person_id,

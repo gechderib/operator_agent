@@ -53,7 +53,7 @@ Only a claim marked verified may be made to a prospect.
 
 ### Rules audit
 
-`rules-audit`, version 1, status live.
+`rules-audit`, version 2, status live.
 
 **What it delivers.** A written review of a team's business rules that lists gaps, contradictions and rules that cannot be checked.
 
@@ -68,6 +68,7 @@ Only a claim marked verified may be made to a prospect.
 **Price**
 
 - 500 USD per audit.
+- Pilot: 1 x audit for 500 USD, 1 weeks. One audit of the rules the team sends, written by the owner. Paid on delivery.
 - Largest discount: 10%, and only with the owner's approval.
 
 **What it can be said to do, and the evidence**

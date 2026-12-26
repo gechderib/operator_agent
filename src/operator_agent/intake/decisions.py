@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from operator_agent.db.tables import (
     Approval,
     InboundEvent,
+    MemoryEntry,
     OutboxAction,
     OwnerChange,
     PipelineEntry,
@@ -25,6 +26,7 @@ from operator_agent.db.tables import (
 )
 from operator_agent.domain.enums import ActionType, MemoryScope, OutboxStatus, PipelineState
 from operator_agent.domain.shapes import PipelineUpdate
+from operator_agent.intake import learning
 from operator_agent.intake.payloads import Decision, OwnerEdit
 from operator_agent.intake.steps import Ctx, TryLater, agent_for, queue_task, remember
 from operator_agent.outbox import PipelineDraft, approvals, control, effective, propose
@@ -37,6 +39,7 @@ _PART = {
     ActionType.BOOK_CALL: "call",
 }
 _RECHECK = (ActionType.SEND_MAIL, ActionType.SUBMIT_ORDER, ActionType.BOOK_CALL)
+_NO_RECHECK = frozenset({"pause", "resume", "forget"})
 
 
 # --- approval.decided -----------------------------------------------------------------
@@ -276,11 +279,25 @@ def _describe(edit: OwnerEdit) -> str:
         )
     elif edit.kind == overlay.RULE:
         text = f"The owner added or changed a rule: {value.get('text')}"
+    elif edit.kind == "forget":
+        who = value.get("prospect_ref") or value.get("person_ref")
+        text = f"The owner asked that what is recorded about {who} be forgotten."
     elif edit.kind in ("pause", "resume"):
         text = "The owner paused the work." if edit.kind == "pause" else "The owner resumed."
     else:
         text = "The owner changed something this system could not read. It is kept as sent."
     return f"{text} {edit.note}".strip()
+
+
+# How a note about each kind of change begins: what a later change replaces.
+_TOPIC = {
+    overlay.PRICE: "The owner set the price",
+    overlay.PILOT_PRICE: "The owner set the pilot price",
+    overlay.MAX_DISCOUNT: "The owner set the largest discount",
+    overlay.PRODUCT_STATUS: "The owner set the status",
+    overlay.OUTREACH: "The owner changed how often",
+    overlay.SMALL_TEAM: "Teams under",
+}
 
 
 async def handle_owner_change(
@@ -325,18 +342,54 @@ async def handle_owner_change(
         if created is None:
             continue
         applied.append(edit.kind)
-        remember(
-            db,
-            event,
+        if edit.kind == "forget":
+            await learning.forget(
+                db,
+                event.owner_id,
+                event.virtual_at,
+                prospect_ref=edit.value.get("prospect_ref"),
+                person_ref=edit.value.get("person_ref"),
+            )
+        subject = product_id or event.owner_id
+        note = MemoryEntry(
+            owner_id=event.owner_id,
             scope=MemoryScope.BUSINESS,
-            subject_ref=product_id or event.owner_id,
+            subject_ref=subject[:200],
             kind="owner_change",
             content=_describe(OwnerEdit(edit.kind, product_id, edit.value, edit.note)),
+            source=f"event:{event.kind}:{event.event_id}"[:200],
             importance=9 if edit.kind in overlay.APPLIED_BY_CODE else 10,
+            observed_at=event.virtual_at,
         )
+        # A second change to the same thing replaces the first: the older note
+        # keeps its row, marked as replaced, and is no longer shown to an agent.
+        topic = _TOPIC.get(edit.kind)
+        if topic is not None:
+            older = list(
+                await db.scalars(
+                    select(MemoryEntry)
+                    .where(
+                        MemoryEntry.owner_id == event.owner_id,
+                        MemoryEntry.scope == MemoryScope.BUSINESS,
+                        MemoryEntry.kind == "owner_change",
+                        MemoryEntry.subject_ref == subject[:200],
+                        MemoryEntry.content.like(f"{topic}%"),
+                        MemoryEntry.replaced_at.is_(None),
+                        MemoryEntry.forgotten_at.is_(None),
+                    )
+                    .order_by(MemoryEntry.observed_at.desc())
+                )
+            )
+            for entry in older:
+                entry.replaced_at = event.virtual_at
+            if older:
+                note.replaces_id = older[0].id
+        db.add(note)
 
     rechecked = 0
-    if applied:
+    # A pause, a resume or a request to forget changes no price and no limit, so
+    # what the owner already approved stays approved.
+    if any(kind not in _NO_RECHECK for kind in applied):
         # What was allowed under the old price or limit, and has not left yet,
         # goes back through the policy check under the new one.
         moved = await db.execute(
@@ -349,6 +402,7 @@ async def handle_owner_change(
             .values(status=OutboxStatus.PROPOSED, not_before=None)
         )
         rechecked = moved.rowcount
+    if applied:
         agent = agent_for(ctx.registries, "event:owner.changed")
         if agent is not None:
             await queue_task(
@@ -360,7 +414,9 @@ async def handle_owner_change(
                 payload={"changes": applied},
             )
     by_code = [
-        kind for kind in applied if kind in overlay.APPLIED_BY_CODE or kind in ("pause", "resume")
+        kind
+        for kind in applied
+        if kind in overlay.APPLIED_BY_CODE or kind in ("pause", "resume", "forget")
     ]
     return {
         "outcome": "recorded" if applied else "already_recorded",

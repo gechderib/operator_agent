@@ -126,7 +126,8 @@ def test_an_agent_inherits_from_its_base_and_changes_only_what_differs() -> None
     assert outreach.model.route is ModelRoute.EASY  # its own
     assert outreach.model.max_turns == 4  # from the base
     assert conversation.model.route is ModelRoute.HARD  # its own
-    assert conversation.model.max_context_tokens == outreach.model.max_context_tokens == 6000
+    assert outreach.model.max_context_tokens == 6000  # from the base
+    assert conversation.model.max_context_tokens == 6500  # its own: its instructions are longer
     assert any("raw text" in line for line in outreach.context.kept_out)
 
 
@@ -288,7 +289,7 @@ def second_owner() -> dict[str, Any]:
 
 def second_product(root: Path) -> dict[str, Any]:
     data = yaml.safe_load((root / "products/rules-audit.yaml").read_text())
-    data.update(id="invoice-review", owner="ledger-lab", name="Invoice review")
+    data.update(id="invoice-review", owner="ledger-lab", name="Invoice review", version=1)
     data["offer"]["max_discount_pct"] = 0
     return data
 

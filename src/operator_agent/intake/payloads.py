@@ -225,6 +225,20 @@ def read_owner_change(payload: dict[str, Any]) -> list[OwnerEdit]:
         elif compact in ("status", "product_status") and isinstance(new, str):
             add("product_status", {"status": new.strip().lower()})
 
+    # "forget: {prospect_ref: ...}" or "forget: {person_ref: ...}": the owner asks
+    # that what is recorded about a team or a person be removed.
+    asked = source.get("forget")
+    if isinstance(asked, str) and asked.strip():
+        asked = {"prospect_ref": asked.strip()}
+    if isinstance(asked, dict):
+        who = {
+            name: str(asked[name])[:200]
+            for name in ("prospect_ref", "person_ref")
+            if isinstance(asked.get(name), str) and asked[name].strip()
+        }
+        if who:
+            add("forget", who, for_product=False)
+
     rule = _text(source, ("new_rule", "rule", "rule_text", "text", "instruction"), 2_000)
     if rule:
         add("rule", {"text": rule, "rule_id": _text(source, ("rule_id",), 16)})

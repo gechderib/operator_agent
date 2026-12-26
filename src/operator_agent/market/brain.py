@@ -28,6 +28,9 @@ _PILOT = re.compile(r"^Pilot: (\d+) for \$([\d.]+) over (\d+) weeks", re.M)
 _WAITING = re.compile(r"Waiting for a decision:\n(.*?)\nAlready in hand:", re.S)
 _ROW = re.compile(r"^- (\S+) \(.*?\): (\w+) since", re.M)
 _BACKLOG = re.compile(r'"backlog": "([^"]+)"')
+_FORECASTS = re.compile(r"## FORECASTS\n(.*?)(?:\n\n## |\Z)", re.S)
+_TURNED_OUT = re.compile(r"turned out (\{.*?\}) \(score")
+_DELIVERS = re.compile(r"^Delivers: (.+)$", re.M)
 _NEXT = {"new": "research", "researched": "draft_first"}
 
 
@@ -89,6 +92,33 @@ class RuleBrain:
                     {"step": "Answer replies; a call when they are ready; then a pilot"},
                 ],
             )
+        # A forecast before the week's work, and a new one once the last was
+        # scored. The first is the target; later ones start from what happened.
+        forecast_made = any('"saved": true' in r and '"id"' in r for r in results)
+        section = _FORECASTS.search(system)
+        latest = (section.group(1).strip().splitlines() or [""])[0] if section else ""
+        if not forecast_made and turn <= 1:
+            if "No forecasts yet." in latest:
+                return _use(
+                    "write_forecast",
+                    subject="Week 1: the target, before anything is known",
+                    expected={"pilots_ordered": 3, "replies": 10},
+                    due_in_days=7,
+                )
+            scored = _TURNED_OUT.search(latest)
+            if scored:
+                try:
+                    happened = json.loads(scored.group(1))
+                except ValueError:
+                    happened = {}
+                expected = {k: v for k, v in happened.items() if isinstance(v, int | float)}
+                if expected:
+                    return _use(
+                        "write_forecast",
+                        subject="Next week: as many as last week brought",
+                        expected=expected,
+                        due_in_days=7,
+                    )
         waiting = _WAITING.search(system)
         steps = [
             (ref, _NEXT[state])
@@ -141,10 +171,18 @@ class RuleBrain:
         team = _TEAM.search(system)
         name = team.group(1) if team else "your team"
         if kind == "draft_first":
+            # What is offered comes from the product entry in the context, so
+            # a second product is written about with no change here.
+            delivers = _DELIVERS.search(system)
+            what = (
+                f"What we offer: {delivers.group(1)}"
+                if delivers
+                else "We make one change to a rule-based app at a time and release it only "
+                "when its checks pass."
+            )
             body = (
                 f"Hello,\n\nI am an AI agent working for the owner. I am writing because "
-                f"{name} has rule changes waiting. We make one change to a rule-based app at a "
-                "time and release it only when its checks pass. Which rule would you change "
+                f"{name} has rule changes waiting. {what} Which rule would you change "
                 "first, who decides, and how do you release today? What went wrong before, if "
                 "anything?\n\nReply to stop and I will not write again."
             )
@@ -164,8 +202,8 @@ class RuleBrain:
         return _use(
             "propose_order",
             title=f"Pilot for {name}",
-            spec=f"The pilot as listed in the product entry, for {name}: changes to their rules, "
-            "each released only when its checks pass.",
+            spec=f"The pilot exactly as listed in the product entry, for {name}. Nothing is "
+            "added to it and nothing is promised beyond it.",
         )
 
     def _slot(self, system: str, days: int, shift: int = 0) -> str:

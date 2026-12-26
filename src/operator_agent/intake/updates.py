@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from operator_agent.db.tables import Booking, InboundEvent, Order, PipelineEntry
 from operator_agent.domain.enums import BookingStatus, OrderStatus
+from operator_agent.intake import learning
 from operator_agent.intake.payloads import StatusUpdate
 from operator_agent.intake.steps import Ctx, TryLater, agent_for, queue_task
 
@@ -148,4 +149,13 @@ async def handle_tick(db: AsyncSession, event: InboundEvent, ctx: Ctx) -> dict[s
         )
         entry.next_action = None
         entry.next_due_at = None
-    return {"outcome": "queued" if queued else "nothing_due", "queued": queued}
+    # The system's own housekeeping, with no model: a forecast whose time has
+    # come is scored, and notes that have outgrown their place are folded.
+    scored = await learning.score_forecasts(db, event.owner_id, event.virtual_at)
+    folded = await learning.compact_memory(db, event.owner_id, event.virtual_at)
+    result: dict[str, Any] = {"outcome": "queued" if queued else "nothing_due", "queued": queued}
+    if scored:
+        result["forecasts_scored"] = scored
+    if folded:
+        result["notes_folded"] = folded
+    return result

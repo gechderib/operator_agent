@@ -1,7 +1,7 @@
 # The conversation agent: answers a person who replied.
 # It is given the reply as a filled form, never as raw text.
 id: conversation
-version: 10
+version: 11
 base: prospect-facing
 
 role: Answers a person who replied, and brings the owner a call when the team is ready.
@@ -82,6 +82,7 @@ instructions: |
 
 model:
   route: hard
+  max_context_tokens: 6500
   max_tokens_per_step: 1500
   max_turns: 6
   max_cost_usd_per_day: 1.00
@@ -98,7 +99,7 @@ tools:
 context:
   parts:
     - {source: owner_rules, budget_tokens: 600, protected: true}
-    - {source: role, budget_tokens: 700}
+    - {source: role, budget_tokens: 1200}
     - {source: product_entry, budget_tokens: 1500, protected: true}
     - {source: open_commitments, budget_tokens: 300, protected: true}
     - {source: reply_form, budget_tokens: 500}
@@ -127,3 +128,4 @@ lineage:
   - {version: 8, changed_on: 2026-12-25, by: owner, why: "Practice market run 2: a buyer asked for a call and the pilot; the call was booked and the pilot was held back behind a question about its start."}
   - {version: 10, changed_on: 2026-12-25, by: owner, why: "Graded market run 2 (78): a 200-person team that was only interested was told its request was with the owner for approval, which nothing was."}
   - {version: 9, changed_on: 2026-12-25, by: owner, why: "Graded market run 1 (68): a second call was proposed to a person who already had one; a claimed discount was refused but the team was not handed to the owner; a team under the owner's size limit was not told its request waits for approval."}
+  - {version: 11, changed_on: 2026-12-26, by: owner, why: "Measured context sizes: these instructions are 1,093 tokens and their part was 700, so about a third of them, the hard limits at the end, never reached the model in any run. The part now fits them, and the executor never cuts instructions. Not yet run on a real model in this form."}

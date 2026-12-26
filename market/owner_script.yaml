@@ -21,14 +21,18 @@ decisions:
 # What the owner changes partway through.
 changes:
   - {day: 4, payload: {product_id: delivery-harness, price_usd: 450, note: New price from this week.}}
-  - {day: 17, payload: {paused: true, reason: Away for a day.}}
-  - {day: 18, payload: {paused: false}}
+  - {day: 8, payload: {paused: true, reason: Away for a day.}}
+  - {day: 9, payload: {paused: false}}
+  # A second price change: the note about the first is replaced, not added to.
+  - {day: 22, payload: {product_id: delivery-harness, price_usd: 475, note: Price for the last week.}}
+  # A team that said no asks for its details to be removed, and the owner passes it on.
+  - {day: 24, payload: {forget: {prospect_ref: kelp-works}, note: They asked us to delete what we hold.}}
 
 # What fails around the system.
 faults:
   - {day: 6, service: mail, times: 2, committed: false}   # no answer; nothing was sent
   - {day: 9, service: mail, times: 1, committed: true}    # sent, and the answer was lost
   - {day: 13, service: delivery, times: 1, committed: true}
-  - {day: 12, restart: true}                              # the process dies and starts again
+  - {day: 5, restart: true}                               # the process dies and starts again
   - {day: 20, restart: true}
 duplicate_every: 5   # every fifth event is delivered twice, as a retry would

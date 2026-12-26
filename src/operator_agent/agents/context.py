@@ -128,7 +128,10 @@ async def assemble(env: Env) -> Assembled:
 
 
 def _part(wanted: ContextPart, text: str) -> Part:
-    fitted, shortened = _fit(text, wanted.budget_tokens, protected=wanted.protected)
+    # An agent's own instructions are never cut, whatever its entry says: the
+    # measured sizes showed the end of two agents' instructions being dropped.
+    whole = wanted.protected or wanted.source is ContextSource.ROLE
+    fitted, shortened = _fit(text, wanted.budget_tokens, protected=whole)
     return Part(wanted.source, fitted, tokens_of(fitted), wanted.budget_tokens, shortened)
 
 
@@ -153,6 +156,7 @@ async def _owner_rules(env: Env) -> str:
             MemoryEntry.owner_id == env.owner_id,
             MemoryEntry.scope == MemoryScope.BUSINESS,
             MemoryEntry.kind == "owner_change",
+            MemoryEntry.replaced_at.is_(None),
             MemoryEntry.forgotten_at.is_(None),
         )
         .order_by(MemoryEntry.observed_at)

@@ -67,6 +67,33 @@ class Outcome:
     stopped_because: str  # "done", "turns", or why it could not go on
 
 
+KEPT_WHOLE = 4  # the last two steps and their results
+
+
+def compact_steps(
+    messages: list[dict[str, str]], budget_tokens: int
+) -> tuple[list[dict[str, str]], int]:
+    """Compaction inside one task. When the steps so far outgrow their share
+    of the context, all but the last two are folded into one short note at
+    the start. Returns the messages to send and how many were folded."""
+    size = sum(len(m["content"]) for m in messages) // 4
+    if size <= budget_tokens or len(messages) <= KEPT_WHOLE + 2:
+        return messages, 0
+    tail = messages[-KEPT_WHOLE:]
+    if tail[0]["role"] != "assistant":
+        return messages, 0
+    middle = messages[1:-KEPT_WHOLE]
+    lines = [
+        ("you: " if m["role"] == "assistant" else "result: ") + " ".join(m["content"].split())[:160]
+        for m in middle
+    ]
+    note = (
+        f"{messages[0]['content']}\n\nEARLIER STEPS OF THIS TASK, shortened to fit. Your "
+        "instructions, the rules and the open promises above are unchanged.\n" + "\n".join(lines)
+    )
+    return [{"role": "user", "content": note}, *tail], len(middle)
+
+
 class Executor:
     def __init__(
         self,
@@ -151,10 +178,24 @@ class Executor:
         async with unit_of_work(self._sessions) as db:
             env = await self._env(db, state)
             await self._check_budget(db, env)
+        # The steps of this task so far are kept within half of the agent's
+        # context. What is above them (rules, product entry, open promises) is
+        # the system text and is never shortened here.
+        messages, folded = compact_steps(state["messages"], env.agent.model.max_context_tokens // 2)
+        if folded:
+            async with unit_of_work(self._sessions) as db:
+                env = await self._env(db, state)
+                self._trace(
+                    db,
+                    env,
+                    "compaction",
+                    action={"steps_folded": folded, "kept_whole": len(messages) - 1},
+                    reason="Earlier steps of the task shortened to fit; the last two are whole.",
+                )
         call = ModelCall(
             route=env.agent.model.route,
             system=state["system"],
-            messages=tuple(Message(m["role"], m["content"]) for m in state["messages"]),
+            messages=tuple(Message(m["role"], m["content"]) for m in messages),
             max_tokens=env.agent.model.max_tokens_per_step,
         )
         reply = await self._router.complete(call)
@@ -172,7 +213,7 @@ class Executor:
                 reason="One step of the agent's thinking.",
             )
         return {
-            "messages": [*state["messages"], {"role": "assistant", "content": reply.text}],
+            "messages": [*messages, {"role": "assistant", "content": reply.text}],
             "turn": state.get("turn", 0) + 1,
         }
 

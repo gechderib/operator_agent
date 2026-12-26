@@ -1,7 +1,7 @@
 # A second product, to show that a product is an entry and not code. It is a
 # service the owner delivers by hand, with no software behind it.
 id: rules-audit
-version: 1
+version: 2
 status: live
 owner: harness-studio
 name: Rules audit
@@ -18,6 +18,11 @@ offer:
   unit: audit
   price_usd: 500
   max_discount_pct: 10
+  pilot:
+    units: 1
+    price_usd: 500
+    weeks: 1
+    terms: One audit of the rules the team sends, written by the owner. Paid on delivery.
 
 # No capability has been measured, so no claim may be made to a prospect.
 claims: []
@@ -45,3 +50,4 @@ objections:
 
 lineage:
   - {version: 1, changed_on: 2026-12-24, by: owner, why: First entry.}
+  - {version: 2, changed_on: 2026-12-26, by: owner, why: "A first audit can be ordered as a pilot, so the second product goes through the same order path as the first. An entry change only; no code changed."}

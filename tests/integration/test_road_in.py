@@ -29,6 +29,7 @@ from operator_agent.db.tables import (
 )
 from operator_agent.domain.enums import (
     ActionType,
+    ApprovalStatus,
     ContactState,
     EventStatus,
     Mode,
@@ -595,9 +596,86 @@ async def test_the_owner_can_pause_and_resume_through_an_event(
 
     await deliver(session, "e2", "owner.changed", {"paused": False}, at=DAY0 + timedelta(days=1))
     await intake.run_once(OWNER)
-    await review(session)  # what was ready is checked again after any change
+    await review(session)
     assert (await dispatcher.run_once(OWNER)).sent == 1
     assert len(world.mail.sent) == 1  # type: ignore[attr-defined]
+
+
+async def test_what_the_owner_approved_during_a_pause_leaves_once_after_it(
+    session: AsyncSession,
+    market: dict[str, Any],
+    intake: Intake,
+    dispatcher: Dispatcher,
+    world: World,
+) -> None:
+    """Found in the four-week sales week: the resume sent an approved action back
+    for review, and asking the owner a second time broke on the one-approval rule."""
+    action, approval = await waiting_offer(session, dispatcher)
+    await deliver(session, "e1", "owner.changed", {"paused": True})
+    await deliver(
+        session,
+        "e2",
+        "approval.decided",
+        {"approval_id": approval.external_ref, "decision": "approved"},
+        at=DAY0 + timedelta(minutes=1),
+    )
+    await intake.run_once(OWNER)
+    assert (await dispatcher.run_once(OWNER)).sent == 0  # approved, and held by the pause
+
+    resume = await deliver(
+        session, "e3", "owner.changed", {"paused": False}, at=DAY0 + timedelta(days=1)
+    )
+    await intake.run_once(OWNER)
+    await session.refresh(resume)
+    assert resume.result["rechecked"] == 0  # a resume changes no price and no limit
+    await review(session, DAY0 + timedelta(days=1))
+    assert (await dispatcher.run_once(OWNER)).sent == 1
+    assert (await dispatcher.run_once(OWNER)).sent == 0
+    assert [m.body for m in world.mail.sent] == ["With 10% off, the pilot is $810."]  # type: ignore[attr-defined]
+    await session.refresh(approval)
+    assert approval.status is ApprovalStatus.APPROVED
+    asked = list(await session.scalars(select(Approval.id)))
+    assert asked == [approval.id]  # and the owner was asked once
+
+
+async def test_an_approved_action_caught_by_a_new_limit_is_asked_about_again(
+    session: AsyncSession,
+    market: dict[str, Any],
+    intake: Intake,
+    dispatcher: Dispatcher,
+    world: World,
+) -> None:
+    action, approval = await waiting_offer(session, dispatcher)
+    await deliver(
+        session,
+        "e1",
+        "approval.decided",
+        {"approval_id": approval.external_ref, "decision": "approved"},
+    )
+    await intake.run_once(OWNER)
+    # Before it leaves, the owner changes a price: it goes back through the check.
+    await deliver(
+        session,
+        "e2",
+        "owner.changed",
+        {"product_id": "delivery-harness", "price_usd": 450},
+        at=DAY0 + timedelta(minutes=5),
+    )
+    await intake.run_once(OWNER)
+    session.expire_all()  # the worker's sessions wrote these rows, not this one
+    await review(session, DAY0 + timedelta(minutes=5))
+    await session.refresh(action)
+    assert action.status is OutboxStatus.WAITING_OWNER
+    asked = list(await session.scalars(select(Approval).where(Approval.action_id == action.id)))
+    assert [a.status for a in asked] == [ApprovalStatus.PENDING]  # one record, open again
+    await dispatcher.run_once(OWNER)
+    assert world.mail.sent == []  # type: ignore[attr-defined]
+    questions = list(
+        await session.scalars(
+            select(OutboxAction).where(OutboxAction.action_type == ActionType.REQUEST_APPROVAL)
+        )
+    )
+    assert len(questions) == 2  # the owner is asked a second time
 
 
 async def test_a_rule_in_words_and_a_change_that_cannot_be_read_are_kept_for_the_agents(

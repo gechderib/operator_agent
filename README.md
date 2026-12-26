@@ -4,11 +4,20 @@ A persistent, multi-agent operator agent that sells the products its owner regis
 owner's rules. Built for TRP2 Week 3. The first registered product is the Week 2 verified delivery
 harness.
 
-**Status: foundation, registries, the front door and the road out.** The database, the settings,
-the six ports with their sandbox versions, the three registries, the operator contract's five
-tools, and the path every outward action takes (policy check, outbox, approvals, dispatcher, kill
-switch) exist and are tested. Nothing reads incoming events yet and no model is called. See
-"Build status".
+**Status: final submission.** The system has run its own four-week sales week (`runs/final/`,
+with `traces/` and `memory/` beside this file) and six graded market weeks in Sim Hours (68, 78,
+79, 100, 99, 100; `runs/simhours/`).
+
+| Document | What it holds |
+|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | The agents, how work moves, one agent or several, persistence, policy tiers, registries |
+| [CONTEXT.md](CONTEXT.md) | What each agent is shown and may write, where each shared fact lives, memory, compaction |
+| [AUTONOMY.md](AUTONOMY.md) | What the system does alone, what waits for the owner, what it never does, with traces |
+| [OFFER.md](OFFER.md), [RULES.md](RULES.md) | Generated from `registries/` |
+| [RESULTS.md](RESULTS.md) | The figures of the sales week and of the Sim Hours runs, each with its file |
+| [FAILURES.md](FAILURES.md) | The four interim scenarios, the eval case built from each, before and after |
+| [CLAIMS.md](CLAIMS.md) | Each claim with its file, the known gaps, and a note to the owner |
+| [evals/](evals/) | The eval cases, the runner, and the results of each version (`evals/RESULTS.md`) |
 
 ## The one idea
 
@@ -18,7 +27,10 @@ outbox. Plain code checks the owner's rules and decides whether that row leaves 
 ## Stack
 
 Python 3.12, PostgreSQL 16, SQLAlchemy 2 (async, psycopg 3), Alembic, Pydantic 2, YAML registries,
-FastAPI, MCP (streamable HTTP). Coming with the parts that use them: LangGraph, a model router.
+FastAPI, MCP (streamable HTTP), LangGraph with its PostgreSQL checkpointer, httpx.
+
+Models: the Claude command-line tool first (`haiku` for the easy route, `sonnet` for the medium
+and hard routes), OpenRouter second. An agent names a route, never a model; see "Models".
 
 Test mode only. No real prospect is contacted and no real money moves.
 
@@ -32,6 +44,8 @@ src/operator_agent/
                      approvals, delivery
   adapters/
     sandbox/         local stand-ins for every outside service (the default mode)
+    simhours/        the same ports built from a Sim Hours market's tool list; the market's
+                     owner, products and prospects read into the records
     factory.py       picks the adapters for the configured mode
   db/
     base.py          what every table shares, including the owner on every row
@@ -56,6 +70,8 @@ src/operator_agent/
     optout.py        records a request to be left alone and cancels what was waiting
     decisions.py     the owner's approval, and the owner's change to a price or a rule
     updates.py       a call or an order moved on; the heartbeat
+    learning.py      scores a forecast that has come due, folds old notes into a summary,
+                     forgets what the owner asks to be forgotten
     worker.py        takes events one at a time, oldest first, each exactly once
   models/            model calls: one interface, several providers
     router.py        an agent names a route; the settings say which model answers
@@ -64,7 +80,7 @@ src/operator_agent/
     scripted.py      a model that answers from a script (tests, the simulator)
   agents/            one executor that runs any agent entry
     context.py       builds what an agent is shown from its entry's recipe
-    tools.py         the seventeen tools; every one is plain code
+    tools.py         the nineteen tools; every one is plain code
     protocol.py      how an agent asks for a tool: one JSON step per turn
     executor.py      the loop as a LangGraph graph: assemble, think, act, finish
     checkpoints.py   where each step is saved, in PostgreSQL
@@ -92,6 +108,11 @@ tests/
   unit/              no database needed
   integration/       against the PostgreSQL from docker compose
 simhours/            the interim Sim Hours world and public scenario halves
+market/              the simulated market (30 teams) and the owner's script
+evals/               eval cases, the runner, and the results of each version
+runs/                every recorded run: final/ (the submitted sales week), rules-*, models-*,
+                     simhours/ (the practice and graded market weeks)
+traces/, memory/     the submitted sales week: every step, and memory at the end of each week
 ```
 
 Each layer depends only on the ones above it in that list: `domain` on nothing, `ports` on
@@ -317,8 +338,8 @@ which model serves each route and in which order the providers are tried.
 `python -m operator_agent.door` also runs a loop, a round every `OA_WORKER_INTERVAL_S` seconds:
 intake, then the policy check over what was proposed, then the dispatcher. The agents' queue
 runs beside it, so a model call that takes seconds never holds up an event or a message. Each part is safe to
-run again after a crash, so the loop keeps no state of its own. In `simhours` mode the world
-adapters are not written yet, so events are handled and actions are checked, and nothing is sent.
+run again after a crash, so the loop keeps no state of its own. In `simhours` mode the ports are
+built from the market's own tool list when a run opens (`adapters/simhours/`).
 
 ## The sales week
 
@@ -354,6 +375,7 @@ became of it) and `memory/week-N.json` (memory at the end of each week).
 | `runs/models-1` | models | First run on real models: 3 days, 8 teams, 49 calls, $0.75. See "What the first real run showed". |
 | `runs/models-2` | models | Second real run: stopped by the cost cap on day 5 of 7; 8 teams, 155 calls, $2.32. |
 | `runs/models-3` | models | Third real run: all 7 days, 8 teams, 205 calls, $1.97. Research and outreach on the cheaper model. |
+| `runs/final` | rules | **The submitted sales week.** Two products, the owner's pause on a busy day, a restart with work in flight, a second price change and a request to forget. 13 pilots, 96 messages, $0. Its traces and memory are in `traces/` and `memory/` at the top level. |
 
 What run 1 showed and what changed before run 2:
 
@@ -377,6 +399,15 @@ What changed before run 3:
 - A tool step in the traces now carries the arguments the agent gave.
 - An owner's yes to a question an agent asked now reaches the planner. Before,
   only a refusal or an edit did.
+
+What the final run showed, and what changed before it was accepted:
+
+- With the owner's pause moved from a quiet day to a busy one, the run stopped on a database
+  error. An order the owner had approved during the pause was sent back for review when the
+  owner resumed, and asking a second time broke the rule of one approval per action. A
+  pause, a resume or a request to forget no longer sends anything back for review, and an
+  action that does go back (after a price change) is asked about again on the same record.
+- A restart is now a step in the traces, naming the task and the action that were in flight.
 
 What the first real run showed (`runs/models-1`), and what changed after it:
 
@@ -434,6 +465,33 @@ What the third real run showed (`runs/models-3`), and what changed after it:
 - Not reached in 7 days: an order, a restart (the script's are on days 12 and
   20), and the owner's pause.
 
+## Evals
+
+```bash
+uv run python -m evals.run --label final --k 3     # every case three times, on this code
+evals/versions.sh 3                                # the same cases on nine earlier commits
+uv run python -m evals.report                      # rewrite evals/RESULTS.md
+```
+
+`evals/cases.yaml` lists each case with where it came from: an owner rule, a recorded run, a
+behaviour of the simulated market, or one of the four interim Sim Hours scenarios. No case
+calls a model. `evals/RESULTS.md` shows each version's pass^k and the version where each case
+first passes.
+
+## The Sim Hours market week
+
+In `simhours` mode the system works for the market's own company: the owner, the products, the
+rules and the prospects are read from the market when a run opens, and the registries here supply
+the agents and the baseline safety rules. The command used for the graded runs:
+
+```bash
+OA_BRAND_POST=true OA_MODE=simhours OA_MODELS_ENABLED=true OA_WORKER_INTERVAL_S=0.5 \
+  OA_TASKS_PER_ROUND=4 OA_MODEL_CONCURRENCY=4 uv run python -m operator_agent.door
+```
+
+`runs/simhours/summary.json` has each run's figures and `runs/simhours/traces/` every recorded
+step, with the market's own words left out (`runs/simhours/export.py` says what is kept).
+
 ## Registries
 
 ```bash
@@ -477,10 +535,35 @@ run `render`. To add a product, an owner or an agent: add a file. No code change
 | 4 | The road out: policy check, outbox, approvals, dispatcher, kill switch | Done |
 | 5 | The road in: intake, reply reader, owner changes, the loop behind the door | Done |
 | 6 | Executor on LangGraph with checkpoints, context assembly, model router, tools, the five agents, reader and reviewer | Done, tested with a scripted model |
-| 7 | Own market and sales week | Done without models; a run on real models is still to do |
-| 8 | Sim Hours adapters, evals, documents | Not started |
+| 7 | Own market and sales week | Done: four weeks on the rules brain, up to seven days on real models |
+| 8 | Sim Hours adapters and the market week | Done: 8 practice runs, 6 graded runs |
+| 9 | Forecast scoring, compaction, replacing and forgetting memory, a second product in the sales week | Done |
+| 10 | Evals with pass^k by version, documents | Done |
+
+Not built: a live connection from the delivery port to the Week 2 harness's own front door. The
+port speaks the order fields of Factory contract v1, and has been used against the sandbox
+stand-in and against the Sim Hours delivery service. See CLAIMS.md.
 
 ## Credits
 
-No outside code is reused yet. This section will list every reused library and technique, with
-our own parts marked, as the brief requires.
+No code was copied from another project. Everything under `src/`, `tests/`, `evals/`, `market/`
+and `registries/` was written for this project, with an AI coding assistant (Claude Code) under
+my direction: I set the stack, the rules and the order of work, ran every Sim Hours run, and
+decided each change from its debrief.
+
+Libraries used as libraries: LangGraph and `langgraph-checkpoint-postgres` (the executor's graph
+and its checkpoints), SQLAlchemy and Alembic, Pydantic, FastAPI, the MCP Python SDK, httpx,
+psycopg, PyYAML, pytest, ruff.
+
+Techniques taken from published work, built here from their descriptions:
+
+| Technique | From | Where here |
+|---|---|---|
+| A deep agent: planning tool, sub-agents, file system, detailed instructions | Chase 2025, *Deep Agents* | `agents/`, `registries/agents/` |
+| Agents as schema records run by one executor; overrides from a base | The brief's Appendix A; Claude Code subagents; LangGraph assistants | `registries/agent.py`, `agents/executor.py` |
+| Four policy tiers checked before every action | Dealroom 2026 and CellCog 2026 on "Steve" | `outbox/policy.py` |
+| Context assembled per agent with size budgets; compaction | Anthropic 2025, *Effective context engineering for AI agents* | `agents/context.py`, `intake/learning.py` |
+| Untrusted text kept away from the model that can act | Greshake et al. 2023 | `intake/reader.py`, `agents/reader.py` |
+| Memory recalled by importance and recency | Park et al. 2023, *Generative Agents* | `agents/context.py` (`memory_score`) |
+| pass^k | Yao et al. 2024, τ-bench | `evals/run.py` |
+| Outbox and idempotency keys for exactly-once effects | A standard pattern in distributed systems | `outbox/`, `domain/keys.py` |

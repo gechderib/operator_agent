@@ -233,6 +233,7 @@ teams:
   backlog: no tests on the pricing rules
   budget: 900 USD
   source: market/build_market.py
+  product: rules-audit
   people:
   - id: chidi-06
     name: Chidi Eze
@@ -253,6 +254,7 @@ teams:
   backlog: three developers and a long backlog
   budget: 1500 USD
   source: market/build_market.py
+  product: rules-audit
   people:
   - id: elif-07
     name: Elif Demir
@@ -313,6 +315,7 @@ teams:
   backlog: 90 untested return rules
   budget: 6000 USD
   source: market/build_market.py
+  product: rules-audit
   people:
   - id: lucia-10
     name: Lucia Marin
@@ -413,6 +416,7 @@ teams:
   backlog: no tests on the pricing rules
   budget: 6000 USD
   source: market/build_market.py
+  product: rules-audit
   people:
   - id: quentin-15
     name: Quentin Morel
