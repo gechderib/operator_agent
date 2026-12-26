@@ -81,7 +81,11 @@ repository `gechderib/delivery-harness`, commit `8e5f1c2`).
 | `independent-checks` | 4 | `CLAIMS.md` |
 | `once-only` | 0 | `tests/integration/test_generated_live.py` |
 | `planted-bugs` | 0 | `examiner/halden-trail-e387b442/planted-bugs.1.0.0.json` |
+| `recorded-runs` | 0 | `RESULTS.md` |
+| `graded-run` | 0 | `CLAIMS.md` |
 
+These are the seven claims the product entry marks verified; three were used, 16 times in
+all. The eighth claim, how long a change takes, is marked unmeasured and may not be made.
 Counts: `runs/models-3/results.json`, `claims_in_sent_messages`. In the sales week the
 stand-in writes no claim id (`claims_in_sent_messages` is empty there). Claims refused as
 not verified: 7 across graded runs 4 to 6 (table above).
@@ -154,53 +158,70 @@ forecast. Each score under 0.5 was written to memory as a lesson (trace lines 81
 
 ## Cost
 
-The sales week calls no model, so its cost is $0.00 by construction
-(`cost_usd_total`). Cost evidence comes from the runs on real models. Costs are what the
-Claude CLI reported for each call, summed from the trace steps. They have not been checked
-against a bill from the provider.
+The sales week calls no model, so its cost is $0.00 by construction (`cost_usd_total`).
+Cost evidence comes from the runs on real models.
 
-Per simulated day, real-model week (`runs/models-3/results.json`: `cost_usd_by_day`;
-8 teams, 205 model calls, $1.97 in total, mean $0.28 a day):
+**How the figures are added up.** Each model call's cost is what the Claude CLI reported
+for it, kept to six decimal places of a dollar in the trace. `runs/costs.py` sums each run
+three ways (over the `model` steps of its trace, over its agents, over its simulated days)
+and stops if any sum differs from the run's total. For all 18 runs on real models the four
+figures are equal to the last digit (`runs/cost_reconciliation.json`). The tables below
+show the figures unrounded, so every row and column adds up as written. Elsewhere in this
+repository a cost is rounded to the cent: $3.23 is 3.229414 and $1.97 is 1.966484, and
+cents rounded one by one need not add to the rounded total. None of these figures has been
+checked against a bill from the provider.
 
-| Day | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
-|---|---|---|---|---|---|---|---|
-| USD | 0.06 | 0.20 | 0.16 | 0.28 | 0.28 | 0.75 | 0.22 |
+Per simulated day, real-model week (`runs/models-3/results.json`: `cost_usd_by_day`; 8
+teams, 205 model calls; mean 0.280926 a day):
+
+| Day | Jan 4 | 5 | 6 | 7 | 8 | 9 | 10 | Sum |
+|---|---|---|---|---|---|---|---|---|
+| USD | 0.064895 | 0.204776 | 0.156194 | 0.283730 | 0.282372 | 0.752504 | 0.222013 | 1.966484 |
 
 Per agent, same run (`cost_usd_by_agent`):
 
-| Agent | Model | Tasks | USD | Share |
+| Agent | Model | Model calls | USD | Share |
 |---|---|---|---|---|
-| conversation | sonnet | 15 | 1.01 | 51% |
-| lead | sonnet | 12 | 0.88 | 45% |
-| outreach | haiku | 13 | 0.05 | 2% |
-| research | haiku | 8 | 0.03 | 2% |
+| conversation | sonnet | 72 | 1.008795 | 51.3% |
+| lead | sonnet | 53 | 0.877298 | 44.6% |
+| outreach | haiku | 41 | 0.048744 | 2.5% |
+| research | haiku | 39 | 0.031647 | 1.6% |
+| Sum | | 205 | 1.966484 | 100.0% |
 
-A later, shorter run on real models with the final code (`runs/models-4/results.json`:
-three simulated days, 8 teams, 92 model calls, $0.51): $0.17, $0.24 and $0.10 a day; lead
-$0.44, outreach $0.03, research $0.03. Five first messages sent, none refused, no reply
+A later, shorter run on real models with the final code (`runs/models-4/results.json`: three
+simulated days, 8 teams, 92 model calls). Five first messages sent, none refused, no reply
 yet, no pilot. It was run to see the final instructions reach a real model; see CLAIMS.md.
+
+| | Jan 4 | 5 | 6 | Sum | | lead | outreach | research | Sum |
+|---|---|---|---|---|---|---|---|---|---|
+| USD | 0.170486 | 0.235273 | 0.101097 | 0.506856 | | 0.444801 | 0.034448 | 0.027607 | 0.506856 |
 
 Per agent, Sim Hours graded runs (`runs/simhours/summary.json`: `cost_usd_by_agent`,
 `cost_usd_total`):
 
-| Graded run | lead | conversation | pilot-delivery | outreach | research | Total USD |
-|---|---|---|---|---|---|---|
-| 1 | 2.34 | 0.91 | 0.18 | 0.01 | 0.02 | 3.46 |
-| 2 | 1.67 | 0.70 | 0.17 | 0.01 | 0.02 | 2.56 |
-| 3 | 1.98 | 0.74 | 0.18 | 0.02 | 0.02 | 2.94 |
-| 4 | 2.11 | 0.70 | 0.09 | 0.03 | 0.02 | 2.95 |
-| 5 | 1.97 | 0.72 | 0.10 | 0.04 | 0.02 | 2.84 |
-| 6 | 2.36 | 0.69 | 0.13 | 0.04 | 0.02 | 3.23 |
+| Graded run | lead | conversation | pilot-delivery | outreach | research | Sum of the row | Reported total |
+|---|---|---|---|---|---|---|---|
+| 1 | 2.343097 | 0.909732 | 0.179499 | 0.011903 | 0.019760 | 3.463991 | 3.463991 |
+| 2 | 1.666632 | 0.698563 | 0.166252 | 0.010143 | 0.020744 | 2.562334 | 2.562334 |
+| 3 | 1.980806 | 0.736930 | 0.176132 | 0.022528 | 0.023970 | 2.940366 | 2.940366 |
+| 4 | 2.109348 | 0.702525 | 0.091504 | 0.027421 | 0.019845 | 2.950643 | 2.950643 |
+| 5 | 1.966377 | 0.716943 | 0.098290 | 0.044948 | 0.018381 | 2.844939 | 2.844939 |
+| 6 | 2.358687 | 0.685927 | 0.130736 | 0.035664 | 0.018400 | 3.229414 | 3.229414 |
 
 Per simulated day, graded run 6 (`cost_usd_by_virtual_day`; the market has events on 13 of
 its days):
 
-| Day | Dec 26 | 27 | 28 | 29 | 30 | Jan 2 | 3 | 4 | 9 | 11 | 14 | 16 | 17 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| USD | 0.13 | 0.23 | 0.16 | 0.11 | 0.26 | 0.41 | 0.11 | 0.42 | 0.11 | 0.48 | 0.46 | 0.13 | 0.21 |
+| Day | USD | Day | USD | Day | USD |
+|---|---|---|---|---|---|
+| Dec 26 | 0.131205 | Dec 30 | 0.262434 | Jan 9 | 0.109341 |
+| Dec 27 | 0.233344 | Jan 2 | 0.409528 | Jan 11 | 0.484580 |
+| Dec 28 | 0.155986 | Jan 3 | 0.105336 | Jan 14 | 0.457658 |
+| Dec 29 | 0.113093 | Jan 4 | 0.423980 | Jan 16 | 0.129491 |
+| | | | | Jan 17 | 0.213438 |
+| | | | | **Sum of the 13 days** | 3.229414 |
 
-The planner is the largest cost in every Sim Hours run: 73% in run 6 ($2.36 of $3.23, 117 of
-224 model calls). Research and outreach together are under 2%.
+The planner is the largest cost in every Sim Hours run: 73.0% in run 6 (2.358687 of
+3.229414; 117 of 224 model calls). Research and outreach together are 1.7% there.
 
 ## Context sizes
 

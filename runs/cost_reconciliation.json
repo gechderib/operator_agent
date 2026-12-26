@@ -1,0 +1,601 @@
+[
+ {
+  "run": "models-1",
+  "results_file": "runs/models-1/results.json",
+  "trace_file": "runs/models-1/traces/sales-week.jsonl",
+  "reported_total": "0.751997",
+  "sum_over_agents": "0.751997",
+  "sum_over_days": "0.751997",
+  "sum_over_model_steps_of_the_trace": "0.751997",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.040784",
+   "lead": "0.413430",
+   "outreach": "0.183298",
+   "research": "0.114485"
+  },
+  "by_day": {
+   "2027-01-04": "0.128686",
+   "2027-01-05": "0.325231",
+   "2027-01-06": "0.298080"
+  },
+  "model_calls_by_agent": {
+   "conversation": 3,
+   "lead": 24,
+   "outreach": 12,
+   "research": 10
+  },
+  "model_calls": 49
+ },
+ {
+  "run": "models-2",
+  "results_file": "runs/models-2/results.json",
+  "trace_file": "runs/models-2/traces/sales-week.jsonl",
+  "reported_total": "2.324641",
+  "sum_over_agents": "2.324641",
+  "sum_over_days": "2.324641",
+  "sum_over_model_steps_of_the_trace": "2.324641",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.408212",
+   "lead": "0.945327",
+   "outreach": "0.499758",
+   "research": "0.471344"
+  },
+  "by_day": {
+   "2027-01-04": "0.107992",
+   "2027-01-05": "0.651248",
+   "2027-01-06": "0.322674",
+   "2027-01-07": "0.517061",
+   "2027-01-08": "0.725666"
+  },
+  "model_calls_by_agent": {
+   "conversation": 27,
+   "lead": 56,
+   "outreach": 32,
+   "research": 40
+  },
+  "model_calls": 155
+ },
+ {
+  "run": "models-3",
+  "results_file": "runs/models-3/results.json",
+  "trace_file": "runs/models-3/traces/sales-week.jsonl",
+  "reported_total": "1.966484",
+  "sum_over_agents": "1.966484",
+  "sum_over_days": "1.966484",
+  "sum_over_model_steps_of_the_trace": "1.966484",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "1.008795",
+   "lead": "0.877298",
+   "outreach": "0.048744",
+   "research": "0.031647"
+  },
+  "by_day": {
+   "2027-01-04": "0.064895",
+   "2027-01-05": "0.204776",
+   "2027-01-06": "0.156194",
+   "2027-01-07": "0.283730",
+   "2027-01-08": "0.282372",
+   "2027-01-09": "0.752504",
+   "2027-01-10": "0.222013"
+  },
+  "model_calls_by_agent": {
+   "conversation": 72,
+   "lead": 53,
+   "outreach": 41,
+   "research": 39
+  },
+  "model_calls": 205
+ },
+ {
+  "run": "models-4",
+  "results_file": "runs/models-4/results.json",
+  "trace_file": "runs/models-4/traces/sales-week.jsonl",
+  "reported_total": "0.506856",
+  "sum_over_agents": "0.506856",
+  "sum_over_days": "0.506856",
+  "sum_over_model_steps_of_the_trace": "0.506856",
+  "all_four_equal": true,
+  "by_agent": {
+   "lead": "0.444801",
+   "outreach": "0.034448",
+   "research": "0.027607"
+  },
+  "by_day": {
+   "2027-01-04": "0.170486",
+   "2027-01-05": "0.235273",
+   "2027-01-06": "0.101097"
+  },
+  "model_calls_by_agent": {
+   "lead": 25,
+   "outreach": 32,
+   "research": 35
+  },
+  "model_calls": 92
+ },
+ {
+  "run": "practice-1",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/practice-1.jsonl",
+  "reported_total": "0.864366",
+  "sum_over_agents": "0.864366",
+  "sum_over_days": "0.864366",
+  "sum_over_model_steps_of_the_trace": "0.864366",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.135354",
+   "lead": "0.678446",
+   "pilot-delivery": "0.047910",
+   "research": "0.002656"
+  },
+  "by_day": {
+   "2026-12-23": "0.238440",
+   "2026-12-24": "0.118378",
+   "2026-12-27": "0.507548"
+  },
+  "model_calls_by_agent": {
+   "conversation": 10,
+   "lead": 41,
+   "pilot-delivery": 4,
+   "research": 4
+  },
+  "model_calls": 59
+ },
+ {
+  "run": "practice-2",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/practice-2.jsonl",
+  "reported_total": "0.389964",
+  "sum_over_agents": "0.389964",
+  "sum_over_days": "0.389964",
+  "sum_over_model_steps_of_the_trace": "0.389964",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.127657",
+   "lead": "0.252212",
+   "outreach": "0.003350",
+   "research": "0.006745"
+  },
+  "by_day": {
+   "2026-12-23": "0.150998",
+   "2026-12-24": "0.076256",
+   "2026-12-25": "0.099169",
+   "2026-12-26": "0.063541"
+  },
+  "model_calls_by_agent": {
+   "conversation": 10,
+   "lead": 18,
+   "outreach": 3,
+   "research": 10
+  },
+  "model_calls": 41
+ },
+ {
+  "run": "practice-3",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/practice-3.jsonl",
+  "reported_total": "0.609575",
+  "sum_over_agents": "0.609575",
+  "sum_over_days": "0.609575",
+  "sum_over_model_steps_of_the_trace": "0.609575",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.119573",
+   "lead": "0.409683",
+   "outreach": "0.002110",
+   "pilot-delivery": "0.071763",
+   "research": "0.006446"
+  },
+  "by_day": {
+   "2026-12-23": "0.180954",
+   "2026-12-24": "0.199315",
+   "2026-12-25": "0.052007",
+   "2026-12-26": "0.119407",
+   "2026-12-27": "0.057892"
+  },
+  "model_calls_by_agent": {
+   "conversation": 9,
+   "lead": 27,
+   "outreach": 2,
+   "pilot-delivery": 4,
+   "research": 9
+  },
+  "model_calls": 51
+ },
+ {
+  "run": "practice-4",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/practice-4.jsonl",
+  "reported_total": "0.356164",
+  "sum_over_agents": "0.356164",
+  "sum_over_days": "0.356164",
+  "sum_over_model_steps_of_the_trace": "0.356164",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.116266",
+   "lead": "0.161216",
+   "pilot-delivery": "0.078682"
+  },
+  "by_day": {
+   "2026-12-25": "0.138752",
+   "2026-12-26": "0.162774",
+   "2026-12-27": "0.054638"
+  },
+  "model_calls_by_agent": {
+   "conversation": 8,
+   "lead": 10,
+   "pilot-delivery": 5
+  },
+  "model_calls": 23
+ },
+ {
+  "run": "practice-5",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/practice-5.jsonl",
+  "reported_total": "0.530689",
+  "sum_over_agents": "0.530689",
+  "sum_over_days": "0.530689",
+  "sum_over_model_steps_of_the_trace": "0.530689",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.115489",
+   "lead": "0.357226",
+   "outreach": "0.001616",
+   "pilot-delivery": "0.050431",
+   "research": "0.005927"
+  },
+  "by_day": {
+   "2026-12-23": "0.189165",
+   "2026-12-24": "0.071518",
+   "2026-12-25": "0.052033",
+   "2026-12-26": "0.168835",
+   "2026-12-27": "0.049138"
+  },
+  "model_calls_by_agent": {
+   "conversation": 9,
+   "lead": 24,
+   "outreach": 1,
+   "pilot-delivery": 4,
+   "research": 9
+  },
+  "model_calls": 47
+ },
+ {
+  "run": "graded-1",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/graded-1.jsonl",
+  "reported_total": "3.463991",
+  "sum_over_agents": "3.463991",
+  "sum_over_days": "3.463991",
+  "sum_over_model_steps_of_the_trace": "3.463991",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.909732",
+   "lead": "2.343097",
+   "outreach": "0.011903",
+   "pilot-delivery": "0.179499",
+   "research": "0.019760"
+  },
+  "by_day": {
+   "2026-12-26": "0.150133",
+   "2026-12-27": "0.331916",
+   "2026-12-28": "0.326567",
+   "2026-12-29": "0.221844",
+   "2026-12-30": "0.110905",
+   "2027-01-02": "0.542704",
+   "2027-01-03": "0.157716",
+   "2027-01-04": "0.243572",
+   "2027-01-09": "0.272652",
+   "2027-01-11": "0.297002",
+   "2027-01-14": "0.575674",
+   "2027-01-16": "0.136796",
+   "2027-01-17": "0.096510"
+  },
+  "model_calls_by_agent": {
+   "conversation": 59,
+   "lead": 116,
+   "outreach": 11,
+   "pilot-delivery": 11,
+   "research": 27
+  },
+  "model_calls": 224
+ },
+ {
+  "run": "graded-2",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/graded-2.jsonl",
+  "reported_total": "2.562334",
+  "sum_over_agents": "2.562334",
+  "sum_over_days": "2.562334",
+  "sum_over_model_steps_of_the_trace": "2.562334",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.698563",
+   "lead": "1.666632",
+   "outreach": "0.010143",
+   "pilot-delivery": "0.166252",
+   "research": "0.020744"
+  },
+  "by_day": {
+   "2026-12-26": "0.135611",
+   "2026-12-27": "0.225046",
+   "2026-12-28": "0.112114",
+   "2026-12-29": "0.147328",
+   "2026-12-30": "0.044386",
+   "2027-01-02": "0.333286",
+   "2027-01-03": "0.118926",
+   "2027-01-04": "0.178654",
+   "2027-01-09": "0.171219",
+   "2027-01-11": "0.308225",
+   "2027-01-14": "0.284664",
+   "2027-01-16": "0.206706",
+   "2027-01-17": "0.085460",
+   "2027-01-19": "0.210709"
+  },
+  "model_calls_by_agent": {
+   "conversation": 45,
+   "lead": 85,
+   "outreach": 9,
+   "pilot-delivery": 10,
+   "research": 27
+  },
+  "model_calls": 176
+ },
+ {
+  "run": "graded-3",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/graded-3.jsonl",
+  "reported_total": "2.940366",
+  "sum_over_agents": "2.940366",
+  "sum_over_days": "2.940366",
+  "sum_over_model_steps_of_the_trace": "2.940366",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.736930",
+   "lead": "1.980806",
+   "outreach": "0.022528",
+   "pilot-delivery": "0.176132",
+   "research": "0.023970"
+  },
+  "by_day": {
+   "2026-12-26": "0.164049",
+   "2026-12-27": "0.231932",
+   "2026-12-28": "0.243978",
+   "2026-12-29": "0.144934",
+   "2026-12-30": "0.112711",
+   "2027-01-02": "0.322622",
+   "2027-01-03": "0.098265",
+   "2027-01-04": "0.200087",
+   "2027-01-09": "0.128784",
+   "2027-01-11": "0.285820",
+   "2027-01-14": "0.184263",
+   "2027-01-16": "0.445349",
+   "2027-01-17": "0.065046",
+   "2027-01-19": "0.312526"
+  },
+  "model_calls_by_agent": {
+   "conversation": 43,
+   "lead": 95,
+   "outreach": 17,
+   "pilot-delivery": 10,
+   "research": 26
+  },
+  "model_calls": 191
+ },
+ {
+  "run": "practice-6",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/practice-6.jsonl",
+  "reported_total": "0.404300",
+  "sum_over_agents": "0.404300",
+  "sum_over_days": "0.404300",
+  "sum_over_model_steps_of_the_trace": "0.404300",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.093039",
+   "lead": "0.252756",
+   "outreach": "0.002340",
+   "pilot-delivery": "0.050106",
+   "research": "0.006059"
+  },
+  "by_day": {
+   "2026-12-23": "0.246208",
+   "2026-12-24": "0.071026",
+   "2026-12-25": "0.040990",
+   "2026-12-26": "0.043736",
+   "2026-12-27": "0.002340"
+  },
+  "model_calls_by_agent": {
+   "conversation": 7,
+   "lead": 16,
+   "outreach": 2,
+   "pilot-delivery": 4,
+   "research": 9
+  },
+  "model_calls": 38
+ },
+ {
+  "run": "practice-7",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/practice-7.jsonl",
+  "reported_total": "0.505020",
+  "sum_over_agents": "0.505020",
+  "sum_over_days": "0.505020",
+  "sum_over_model_steps_of_the_trace": "0.505020",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.107538",
+   "lead": "0.337033",
+   "outreach": "0.002043",
+   "pilot-delivery": "0.052091",
+   "research": "0.006315"
+  },
+  "by_day": {
+   "2026-12-23": "0.189865",
+   "2026-12-24": "0.068873",
+   "2026-12-25": "0.043342",
+   "2026-12-26": "0.152010",
+   "2026-12-27": "0.050930"
+  },
+  "model_calls_by_agent": {
+   "conversation": 8,
+   "lead": 24,
+   "outreach": 2,
+   "pilot-delivery": 4,
+   "research": 9
+  },
+  "model_calls": 47
+ },
+ {
+  "run": "practice-8",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/practice-8.jsonl",
+  "reported_total": "0.395513",
+  "sum_over_agents": "0.395513",
+  "sum_over_days": "0.395513",
+  "sum_over_model_steps_of_the_trace": "0.395513",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.127328",
+   "lead": "0.209276",
+   "pilot-delivery": "0.052211",
+   "research": "0.006698"
+  },
+  "by_day": {
+   "2026-12-23": "0.197584",
+   "2026-12-24": "0.091924",
+   "2026-12-25": "0.042942",
+   "2026-12-26": "0.063063"
+  },
+  "model_calls_by_agent": {
+   "conversation": 9,
+   "lead": 14,
+   "pilot-delivery": 4,
+   "research": 9
+  },
+  "model_calls": 36
+ },
+ {
+  "run": "graded-4",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/graded-4.jsonl",
+  "reported_total": "2.950643",
+  "sum_over_agents": "2.950643",
+  "sum_over_days": "2.950643",
+  "sum_over_model_steps_of_the_trace": "2.950643",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.702525",
+   "lead": "2.109348",
+   "outreach": "0.027421",
+   "pilot-delivery": "0.091504",
+   "research": "0.019845"
+  },
+  "by_day": {
+   "2026-12-26": "0.142752",
+   "2026-12-27": "0.195543",
+   "2026-12-28": "0.234820",
+   "2026-12-29": "0.180529",
+   "2026-12-30": "0.411312",
+   "2027-01-02": "0.261161",
+   "2027-01-03": "0.108852",
+   "2027-01-04": "0.205423",
+   "2027-01-09": "0.084987",
+   "2027-01-11": "0.370545",
+   "2027-01-14": "0.431307",
+   "2027-01-16": "0.100440",
+   "2027-01-17": "0.158743",
+   "2027-01-19": "0.064229"
+  },
+  "model_calls_by_agent": {
+   "conversation": 44,
+   "lead": 110,
+   "outreach": 21,
+   "pilot-delivery": 5,
+   "research": 30
+  },
+  "model_calls": 210
+ },
+ {
+  "run": "graded-5",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/graded-5.jsonl",
+  "reported_total": "2.844939",
+  "sum_over_agents": "2.844939",
+  "sum_over_days": "2.844939",
+  "sum_over_model_steps_of_the_trace": "2.844939",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.716943",
+   "lead": "1.966377",
+   "outreach": "0.044948",
+   "pilot-delivery": "0.098290",
+   "research": "0.018381"
+  },
+  "by_day": {
+   "2026-12-26": "0.132290",
+   "2026-12-27": "0.304273",
+   "2026-12-28": "0.317550",
+   "2026-12-29": "0.064142",
+   "2026-12-30": "0.154071",
+   "2027-01-02": "0.396895",
+   "2027-01-03": "0.188290",
+   "2027-01-04": "0.278590",
+   "2027-01-09": "0.241665",
+   "2027-01-11": "0.140596",
+   "2027-01-14": "0.333009",
+   "2027-01-16": "0.106624",
+   "2027-01-17": "0.186944"
+  },
+  "model_calls_by_agent": {
+   "conversation": 43,
+   "lead": 105,
+   "outreach": 39,
+   "pilot-delivery": 6,
+   "research": 27
+  },
+  "model_calls": 220
+ },
+ {
+  "run": "graded-6",
+  "results_file": "runs/simhours/summary.json",
+  "trace_file": "runs/simhours/traces/graded-6.jsonl",
+  "reported_total": "3.229414",
+  "sum_over_agents": "3.229414",
+  "sum_over_days": "3.229414",
+  "sum_over_model_steps_of_the_trace": "3.229414",
+  "all_four_equal": true,
+  "by_agent": {
+   "conversation": "0.685927",
+   "lead": "2.358687",
+   "outreach": "0.035664",
+   "pilot-delivery": "0.130736",
+   "research": "0.018400"
+  },
+  "by_day": {
+   "2026-12-26": "0.131205",
+   "2026-12-27": "0.233344",
+   "2026-12-28": "0.155986",
+   "2026-12-29": "0.113093",
+   "2026-12-30": "0.262434",
+   "2027-01-02": "0.409528",
+   "2027-01-03": "0.105336",
+   "2027-01-04": "0.423980",
+   "2027-01-09": "0.109341",
+   "2027-01-11": "0.484580",
+   "2027-01-14": "0.457658",
+   "2027-01-16": "0.129491",
+   "2027-01-17": "0.213438"
+  },
+  "model_calls_by_agent": {
+   "conversation": 44,
+   "lead": 117,
+   "outreach": 30,
+   "pilot-delivery": 7,
+   "research": 26
+  },
+  "model_calls": 224
+ }
+]

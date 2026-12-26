@@ -378,6 +378,12 @@ became of it) and `memory/week-N.json` (memory at the end of each week).
 | `runs/models-4` | models | Fourth real run, on the final code: 3 days, 8 teams, 92 calls, $0.51. The lead's full instructions reach the model; one planner task is compacted in flight. No reply arrived, so the conversation agent did not run. |
 | `runs/final` | rules | **The submitted sales week.** Two products, the owner's pause on a busy day, a restart with work in flight, a second price change and a request to forget. 13 pilots, 96 messages, $0. Its traces and memory are in `traces/` and `memory/` at the top level. `boundaries.json` counts, from the traces of three runs, what each agent was shown and wrote. |
 
+Two scripts re-derive figures from the recorded traces and need no database and no model:
+`uv run python runs/costs.py` adds each real-model run's cost over its trace steps, its agents
+and its days and stops if any sum differs from the total (`runs/cost_reconciliation.json`);
+`uv run python runs/final/boundaries.py` counts what entered each agent's context
+(`runs/final/boundaries.json`).
+
 What run 1 showed and what changed before run 2:
 
 - Three calls were refused because the time was taken, and nothing followed.

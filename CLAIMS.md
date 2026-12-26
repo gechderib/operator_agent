@@ -26,6 +26,7 @@ has found a fault in this file.
 | 16 | Model cost: $1.97 for seven simulated days of the own market and $0.51 for three; $2.56 to $3.46 for a Sim Hours market week | `runs/models-3/results.json`; `runs/models-4/results.json`; `runs/simhours/summary.json` |
 | 17 | Every claim a message may make names a file in the Week 2 repository | `registries/products/delivery-harness.yaml` (`claims`); OFFER.md |
 | 18 | The agents' boundaries held in three recorded runs: the planner was shown no one-team source and wrote to no prospect, no writing agent was shown the pipeline or the plan, in 216, 48 and 58 contexts | `runs/final/boundaries.json` (`crossings_the_design_forbids`), written by `runs/final/boundaries.py` from the traces |
+| 19 | Costs add up: for each of the 18 runs on real models, the sum over the trace's model steps, the sum over agents, the sum over simulated days and the reported total are equal to the last digit | `runs/cost_reconciliation.json`, written by `runs/costs.py`; RESULTS.md, "Cost" |
 
 ## Known gaps
 
@@ -124,6 +125,10 @@ has found a fault in this file.
 
 25. **Model costs are the Claude CLI's own figures.** Each call's cost is what the tool
     reported, summed from the trace. They were not checked against a bill from the provider.
+    Outside the cost tables of RESULTS.md a cost is rounded to the cent, so cents shown
+    side by side need not add to a rounded total: graded run 6 is 3.229414, written $3.23,
+    and its five agents rounded one by one add to $3.24. An earlier RESULTS.md showed such
+    rounded rows beside a rounded total; the tables now show the unrounded figures.
 26. **Two figures for the agent boundaries are thin.** The effect of starting the order
     agent by the reply rests on one task before the change and 21 after, in a market this
     repository did not write. The figure for "one agent holding every part" in
