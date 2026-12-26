@@ -156,7 +156,8 @@ forecast. Each score under 0.5 was written to memory as a lesson (trace lines 81
 
 The sales week calls no model, so its cost is $0.00 by construction
 (`cost_usd_total`). Cost evidence comes from the runs on real models. Costs are what the
-Claude CLI reported for each call, summed from the trace steps.
+Claude CLI reported for each call, summed from the trace steps. They have not been checked
+against a bill from the provider.
 
 Per simulated day, real-model week (`runs/models-3/results.json`: `cost_usd_by_day`;
 8 teams, 205 model calls, $1.97 in total, mean $0.28 a day):
@@ -173,6 +174,11 @@ Per agent, same run (`cost_usd_by_agent`):
 | lead | sonnet | 12 | 0.88 | 45% |
 | outreach | haiku | 13 | 0.05 | 2% |
 | research | haiku | 8 | 0.03 | 2% |
+
+A later, shorter run on real models with the final code (`runs/models-4/results.json`:
+three simulated days, 8 teams, 92 model calls, $0.51): $0.17, $0.24 and $0.10 a day; lead
+$0.44, outreach $0.03, research $0.03. Five first messages sent, none refused, no reply
+yet, no pilot. It was run to see the final instructions reach a real model; see CLAIMS.md.
 
 Per agent, Sim Hours graded runs (`runs/simhours/summary.json`: `cost_usd_by_agent`,
 `cost_usd_total`):
@@ -204,5 +210,31 @@ against a budget of 6,500, and no part was shortened in 216 contexts.
 
 ## Evals
 
-`evals/RESULTS.md`: every case, run three times on each of ten versions of the code, with
-pass^k per version. FAILURES.md reads the before and after of each fix from it.
+`evals/RESULTS.md`: 55 cases, each run three times on each of ten versions of the code.
+Cases passing all three trials, by version: 1, 23, 28, 37, 38, 39, 40, 42, 44, 55
+(`evals/results/v1.json` to `v9.json` and `final.json`).
+
+Every fix made after a recorded failure, with its case before and after (`FFF`: ran and was
+wrong on all three trials; `PPP`: passed all three). The rows are read from `evals/RESULTS.md`.
+
+| Fix | Seen in | Case | Before | After |
+|---|---|---|---|---|
+| A reply task needs a reply | Real-model run 2 | T1 | `FFF` on v3, v4 | `PPP` from v5 |
+| "Ready to order" is not a wish for a call | Graded run 1 (68) | T5 | `FFF` on v6 | `PPP` from v7 |
+| A lead is marked qualified once | Graded run 1 | T9 | `FFF` on v6, v7 | `PPP` from v8 |
+| A held order is tried again without a new event | Graded run 2 (78) | T6 | `FFF` on v2 to v7 | `PPP` from v8 |
+| No message to a team under the owner's size limit | Graded run 3 (79) | T7 | `FFF` on v2 to v8 | `PPP` from v9 |
+| Such a team's order waits for and carries the owner's yes | Graded run 3 | T8 | `FFF` on v6 to v8 | `PPP` from v9 |
+| An approval given during a pause is not asked for twice | Final sales week, first attempt | T17, T18 | `FFF` on v2 to v9 | `PPP` on final |
+| An agent's own instructions are never cut | Every Sim Hours run, found by measurement | T19 | `FFF` on v3 to v9 | `PPP` on final |
+
+One fix was to a model's instructions, not to code, so its before and after are counts
+from recorded runs on real models (`runs/final/boundaries.json`,
+`call_bookings_by_conversation_entry_version`): with entry version 4 of the conversation
+agent, 6 call bookings were proposed and 6 refused for a price in the note
+(`runs/models-3`); with versions 7 to 10, 33 were proposed across 13 Sim Hours runs and 0
+refused. The "after" is in a different market from the "before".
+
+No case calls a model, so no trial differed from the other two of its version. The evals show
+that a fix holds in the code; how often a model proposes a refused action is seen only in
+the recorded runs above.

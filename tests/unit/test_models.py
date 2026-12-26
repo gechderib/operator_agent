@@ -10,12 +10,13 @@ import httpx
 import pytest
 
 from operator_agent.agents import protocol
-from operator_agent.agents.context import _fit, memory_score, tokens_of
-from operator_agent.domain.enums import ModelRoute
+from operator_agent.agents.context import _fit, _part, memory_score, tokens_of
+from operator_agent.domain.enums import ContextSource, ModelRoute
 from operator_agent.models import Message, ModelCall, ModelUnavailable, Router, ScriptedModel
 from operator_agent.models.claude_cli import ClaudeCli, _read
 from operator_agent.models.openrouter import OpenRouter
 from operator_agent.models.router import build_router
+from operator_agent.registries.agent import ContextPart
 from operator_agent.settings import Settings
 
 CALL = ModelCall(route=ModelRoute.EASY, system="Be brief.", messages=(Message("user", "Hi"),))
@@ -174,3 +175,13 @@ def test_a_part_is_cut_to_its_size_unless_it_is_protected() -> None:
     assert shortened and tokens_of(cut) <= 50 and cut.endswith("shortened to fit ...]")
     whole, shortened = _fit(text, 50, protected=True)
     assert whole == text and not shortened
+
+
+def test_an_agents_own_instructions_are_never_cut_whatever_size_its_entry_gives() -> None:
+    # The lead's instructions were 568 tokens against a size of 500, and the end was
+    # dropped in every run on a real model until the sizes were measured.
+    text = "\n".join(f"instruction {n}: do this and never that" for n in range(200))
+    role = _part(ContextPart(source=ContextSource.ROLE, budget_tokens=50), text)
+    assert role.text == text and not role.shortened
+    other = _part(ContextPart(source=ContextSource.SENT_HISTORY, budget_tokens=50), text)
+    assert other.shortened

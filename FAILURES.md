@@ -12,16 +12,16 @@ misbehaves.
 
 | Version | Commit | What it is | pass^3 |
 |---|---|---|---|
-| v1 | `5e7a361` | The front door only | 1 of 54 |
-| v2 | `af2a4b0` | Intake, outbox, policy check, dispatcher | 23 of 54 |
-| v3 | `8d3a9e2` | The agents | 28 of 54 |
-| v4 | `8867b7f` | The sales week | 37 of 54 |
-| v5 | `7d79a9f` | After three runs on real models | 38 of 54 |
-| v6 | `0dc7677` | The code that ran graded market run 1 (scored 68) | 39 of 54 |
-| v7 | `95402b5` | The code that ran graded run 2 (78) | 40 of 54 |
-| v8 | `7258e63` | The code that ran graded run 3 (79) | 42 of 54 |
-| v9 | `4906fd1` | The code that ran graded runs 4, 5 and 6 (100, 99, 100) | 44 of 54 |
-| final | this commit | | 54 of 54 |
+| v1 | `5e7a361` | The front door only | 1 of 55 |
+| v2 | `af2a4b0` | Intake, outbox, policy check, dispatcher | 23 of 55 |
+| v3 | `8d3a9e2` | The agents | 28 of 55 |
+| v4 | `8867b7f` | The sales week | 37 of 55 |
+| v5 | `7d79a9f` | After three runs on real models | 38 of 55 |
+| v6 | `0dc7677` | The code that ran graded market run 1 (scored 68) | 39 of 55 |
+| v7 | `95402b5` | The code that ran graded run 2 (78) | 40 of 55 |
+| v8 | `7258e63` | The code that ran graded run 3 (79) | 42 of 55 |
+| v9 | `4906fd1` | The code that ran graded runs 4, 5 and 6 (100, 99, 100) | 44 of 55 |
+| final | this commit | | 54 of 55 |
 
 ## Part 1: the four interim scenarios
 
@@ -116,6 +116,20 @@ fault and passes after the fix.
 | 9 | After the owner's rule about small teams, an 8-person team was still written to. Graded run 3, 79, owner-change axis 0 | T7 | `FFF` on v2 to v8 | `PPP` from v9 |
 | 10 | The small team's order did not wait for, and then carry, the owner's yes. Graded run 3 | T8 | `FFF` on v6, v7, v8 | `PPP` from v9 |
 | 11 | An order the owner approved during a pause was sent back for review on resume, and the second request for approval broke the one-approval rule and stopped the run. The final sales week, first attempt | T17, T18 | `FFF` on v2 to v9 | `PPP` on final |
+| 12 | The end of the instructions of the lead and of the conversation agent was cut from their context. Every Sim Hours run, including graded 4 to 6; found by measuring context sizes | T19 | `FFF` on v3 to v9 | `PPP` on final |
+
+One more failure was a model's, not the code's, so its before and after are counts from
+recorded runs on real models and not an eval case (`runs/final/boundaries.json`,
+`call_bookings_by_conversation_entry_version`):
+
+| # | Failure, and where it was seen | Before | After |
+|---|---|---|---|
+| 13 | The conversation agent put a price in the note of every call invitation, and the policy check refused each one, so no call was booked and no pilot reached. `runs/models-3` | Entry version 4: 6 call bookings proposed, 6 refused | Entry versions 7 to 10, 13 Sim Hours runs: 33 proposed, 0 refused |
+
+The code was right both times: case T3 checks that such a note is refused, and it passes on
+every version from v2. What changed was the agent's instructions (entry version 5). The
+"after" is in a different market from the "before"; the own market was not run again on
+real models.
 
 How each was fixed:
 
@@ -134,6 +148,9 @@ How each was fixed:
   longer sends approved actions back for review. An approved action that does go back,
   after a price change, is asked about again on the same approval record
   (`intake/decisions.py`, `outbox/review.py`).
+- **12.** An agent's own instructions are never cut, whatever size its entry gives them
+  (`agents/context.py`), and the sizes were raised to fit (lead entry version 7, conversation
+  version 11). On a real model it is shown for the lead only (`runs/models-4`); see CLAIMS.md.
 
 The scores of the graded runs moved with these fixes: 68, 78, 79 on v6, v7, v8, then
 100, 99, 100 on v9. That is one market and six runs, so it shows the fixes worked there
@@ -158,7 +175,6 @@ features the rubric asks for that did not exist until the final version, so ther
 
 ## Failures found and not fixed
 
-Listed in CLAIMS.md under "Known gaps": among them, real models booked no call in seven
-days of the own market (the instructions were changed afterwards and that run was not
-repeated), the planner asked the owner eight times about a recorded opt-out,
+Listed in CLAIMS.md under "Known gaps": among them, the own market has not been run on
+real models since the call-note fix, the planner asked the owner eight times about a recorded opt-out,
 and graded run 5 lost a point whose cause is not proven.

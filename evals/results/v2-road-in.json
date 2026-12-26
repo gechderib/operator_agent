@@ -1,11 +1,11 @@
 {
  "label": "v2-road-in",
  "commit": "af2a4b0",
- "run_at": "2026-12-26T11:52:56+00:00",
+ "run_at": "2026-12-26T16:34:49+00:00",
  "k": 3,
- "cases": 54,
+ "cases": 55,
  "passed_all_k": 23,
- "pass_k": 0.426,
+ "pass_k": 0.418,
  "by_source": {
   "scenario": {
    "cases": 12,
@@ -16,7 +16,7 @@
    "passed_all_k": 14
   },
   "trace": {
-   "cases": 18,
+   "cases": 19,
    "passed_all_k": 2
   },
   "market": {
@@ -472,6 +472,20 @@
    ],
    "passed_all_k": false,
    "why_not": "sqlalchemy.exc.IntegrityError: (raised as a result of Query-invoked autoflush; consider using a session.no_autoflush block if this flush is occurring prematurely)"
+  },
+  {
+   "id": "T19-instructions-never-cut",
+   "source": "trace",
+   "origin": "runs/simhours/traces/graded-1.jsonl to graded-6.jsonl (context steps: the role part of the lead and of the conversation agent is marked shortened in every context)",
+   "what": "An agent's own instructions enter its context whole, whatever size its entry gives them.",
+   "check": "tests/unit/test_models.py::test_an_agents_own_instructions_are_never_cut_whatever_size_its_entry_gives",
+   "trials": [
+    "cannot_run",
+    "cannot_run",
+    "cannot_run"
+   ],
+   "passed_all_k": false,
+   "why_not": "collection failure"
   },
   {
    "id": "T5-order-words",

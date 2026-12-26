@@ -21,10 +21,11 @@ has found a fault in this file.
 | 11 | A memory entry was replaced and another forgotten during the run | `memory/week-4.json`; `runs/final/results.json`: `memory`; `traces/sales-week.jsonl` lines 1738, 1761 |
 | 12 | Forecasts are scored against what happened and the score becomes a lesson | `runs/final/results.json`: `forecasts`; `src/operator_agent/intake/learning.py` |
 | 13 | A promise survives the folding of old notes | `tests/integration/test_learning.py::test_old_notes_are_folded_into_a_summary_and_a_promise_is_still_shown` |
-| 14 | 54 eval cases, each run three times on ten versions of the code: 1, 23, 28, 37, 38, 39, 40, 42, 44 and 54 pass all three | `evals/cases.yaml`, `evals/results/`, `evals/RESULTS.md` |
+| 14 | 55 eval cases, each run three times on ten versions of the code: 1, 23, 28, 37, 38, 39, 40, 42, 44 and 55 pass all three | `evals/cases.yaml`, `evals/results/`, `evals/RESULTS.md` |
 | 15 | Six graded Sim Hours market weeks scored 68, 78, 79, 100, 99, 100 | `runs/simhours/summary.json` (`score_reported_by_sim_hours`); the figure is Sim Hours' own |
-| 16 | Model cost: $1.97 for seven simulated days of the own market; $2.56 to $3.46 for a Sim Hours market week | `runs/models-3/results.json`; `runs/simhours/summary.json` |
+| 16 | Model cost: $1.97 for seven simulated days of the own market and $0.51 for three; $2.56 to $3.46 for a Sim Hours market week | `runs/models-3/results.json`; `runs/models-4/results.json`; `runs/simhours/summary.json` |
 | 17 | Every claim a message may make names a file in the Week 2 repository | `registries/products/delivery-harness.yaml` (`claims`); OFFER.md |
+| 18 | The agents' boundaries held in three recorded runs: the planner was shown no one-team source and wrote to no prospect, no writing agent was shown the pipeline or the plan, in 216, 48 and 58 contexts | `runs/final/boundaries.json` (`crossings_the_design_forbids`), written by `runs/final/boundaries.py` from the traces |
 
 ## Known gaps
 
@@ -39,20 +40,29 @@ has found a fault in this file.
    proposes a refused action is seen only in recorded runs, not repeated.
 3. **Older versions are scored on today's cases, and many cases cannot run on them.** The
    version called `final` was scored on the working tree before it was committed, so its
-   commit id in `evals/results/final.json` reads `4906fd1+working-tree`. A test
+   commit id in `evals/results/final.json` reads `85ccff3+working-tree`. A test
    written today often cannot load on old code. `evals/RESULTS.md` marks these "could not
    run", which is not the same as "failed". Where FAILURES.md says "before", it says which
    of the two it was.
-4. **Memory folding and in-task compaction never ran in a recorded run.** No team passed 24
-   notes and no task passed half its context (`summaries_from_compaction: 0`,
-   `steps_compacted_inside_a_task: 0`). Both are shown by tests only.
+4. **Memory folding never ran in a recorded run, and in-task compaction ran once.** No team
+   passed 24 notes in any run (`summaries_from_compaction: 0`), so folding is shown by a
+   test only. In-task compaction did not run in the submitted sales week; it ran once on a
+   real model, in a planner task of eight model calls (`runs/models-4/traces/sales-week.jsonl`
+   line 122: 10 steps folded, the task finished at line 124).
 5. **Forecast lessons have not been shown to a real model.** Scoring was added after the
    last run on real models. The stand-in's forecasts scored 0.156, 0.391 and 0.061.
-6. **The instructions of two agents were cut short in every real-model run, including the
-   graded ones.** The lead's instructions are 568 tokens and its budget was 500; the
-   conversation agent's are 1,142 and its budget was 700. Found by the size measurement,
-   fixed by raising the budgets (entry versions 7 and 11), and the fix has not run on a real
-   model. The 100 scores were reached with the cut instructions.
+6. **The instructions of two agents were cut short in every Sim Hours run, including the
+   graded ones.** Their `role` part is marked shortened in every context of the conversation
+   agent in all 14 runs and of the lead in 13 of them (`runs/final/boundaries.json`,
+   `instructions_cut`). The three real-model weeks of the own market ran earlier, with
+   shorter instructions, and were not cut. Today the lead's instructions are 568 tokens
+   against a size that was 500, and the conversation agent's 1,142 against 700. Found by the
+   size measurement; instructions are now never cut (eval case T19) and the sizes were raised
+   (entry versions 7 and 11). On a real model the fix is shown for the lead only: in
+   `runs/models-4` (three simulated days, real models) its instructions entered whole in 5
+   of 5 contexts, 568 tokens of 650. No prospect replied in those three days, so the
+   conversation agent did not run there and its fix is shown on the stand-in only. The 100
+   scores were reached with the cut instructions.
 7. **A fault found on the last day.** The first sales week with the owner's pause on a busy
    day stopped with a database error: resuming sent an order the owner had already approved
    back for review, and asking a second time broke the one-approval-per-action rule. Fixed
@@ -96,8 +106,8 @@ has found a fault in this file.
     were written to. This is deliberate and an owner may want it per company.
 20. **Forgetting is partial.** It clears memory entries and the research file for a team. It
     does not reach messages already sent, outbox payloads, traces or task checkpoints.
-21. **The rules stand-in's planner made 65 refused `create_task` calls** (a task about a
-    different team than the one named). They were refused and nothing came of them; the
+21. **The rules stand-in's planner made 41 refused `create_task` calls** (`runs/final/boundaries.json`, `tool_calls_refused`): a task about a
+    different team than the one named. They were refused and nothing came of them; the
     stand-in was not corrected.
 
 ### Outside the system
@@ -109,6 +119,15 @@ has found a fault in this file.
     `.example`.
 24. **This public repository's first commit holds the sealed halves of the four interim
     scenarios.** They are now ignored and untracked. The history has not been rewritten.
+
+### What the figures rest on
+
+25. **Model costs are the Claude CLI's own figures.** Each call's cost is what the tool
+    reported, summed from the trace. They were not checked against a bill from the provider.
+26. **Two figures for the agent boundaries are thin.** The effect of starting the order
+    agent by the reply rests on one task before the change and 21 after, in a market this
+    repository did not write. The figure for "one agent holding every part" in
+    ARCHITECTURE.md is a sum of part sizes, not a run.
 
 ## A note to the owner
 

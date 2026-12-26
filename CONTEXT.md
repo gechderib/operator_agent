@@ -155,12 +155,16 @@ The largest single part against its budget, per agent: the lead's `pipeline_summ
 
 **What the measurement found.** Before this measurement the `role` budgets were 500 for the
 lead and 700 for the conversation agent, and their instructions are 568 and 1,142 tokens.
-The end of both agents' instructions was cut in every run on a real model, including the
-graded market runs. The budgets were raised (lead entry version 7, conversation entry
-version 11) and `role` is now never cut. The fix has run on the rules stand-in only, not
-on a real model: see CLAIMS.md.
+The end of both agents' instructions was cut in every Sim Hours market run, including the
+graded ones (`runs/final/boundaries.json`, `instructions_cut`); the earlier real-model
+weeks of the own market had shorter instructions and were not cut. The budgets were raised (lead entry version 7, conversation entry
+version 11) and `role` is now never cut. On a real model this is shown for the lead: 568 of
+650 tokens, whole, in 5 of 5 contexts of `runs/models-4`. The conversation agent did not run
+in that three-day run; see CLAIMS.md.
 
-**What the measurement does not show.** In this week no team passed 24 notes and no task
-passed half its context, so memory folding and in-task compaction ran 0 times
-(`memory.summaries_from_compaction`, `steps_compacted_inside_a_task`). Both are shown by
-tests only (`tests/integration/test_learning.py`).
+**What the measurement does not show.** In the submitted week no team passed 24 notes and
+no task passed half its context, so memory folding and in-task compaction ran 0 times there
+(`memory.summaries_from_compaction`, `steps_compacted_inside_a_task`). Folding is shown by a
+test only (`tests/integration/test_learning.py`). In-task compaction ran once on a real
+model: `runs/models-4/traces/sales-week.jsonl` line 122, a planner task whose first ten
+steps were folded before its eighth model call, and which then finished.

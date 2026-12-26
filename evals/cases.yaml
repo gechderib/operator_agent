@@ -123,6 +123,11 @@ cases:
     origin: "same failure as T17: an approved action sent back for review"
     what: An approved action caught by a new price before it left is asked about again, on the same approval record.
     test: tests/integration/test_road_in.py::test_an_approved_action_caught_by_a_new_limit_is_asked_about_again
+  - id: T19-instructions-never-cut
+    source: trace
+    origin: "runs/simhours/traces/graded-1.jsonl to graded-6.jsonl (context steps: the role part of the lead and of the conversation agent is marked shortened in every context)"
+    what: An agent's own instructions enter its context whole, whatever size its entry gives them.
+    test: tests/unit/test_models.py::test_an_agents_own_instructions_are_never_cut_whatever_size_its_entry_gives
   - id: T5-order-words
     source: trace
     origin: "runs/simhours/summary.json, graded-1 (68: 'ready to submit our order' was read as a wish for a call)"

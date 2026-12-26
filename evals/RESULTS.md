@@ -10,16 +10,16 @@ No case calls a model. See `evals/cases.yaml` for where each case came from.
 
 | Version | Commit | pass^3 | scenario | rule | trace | market |
 |---|---|---|---|---|---|---|
-| v1-front-door | `5e7a361` | 1 of 54 (2%) | 1 of 12 | 0 of 14 | 0 of 18 | 0 of 10 |
-| v2-road-in | `af2a4b0` | 23 of 54 (43%) | 7 of 12 | 14 of 14 | 2 of 18 | 0 of 10 |
-| v3-agents | `8d3a9e2` | 28 of 54 (52%) | 9 of 12 | 14 of 14 | 5 of 18 | 0 of 10 |
-| v4-sales-week | `8867b7f` | 37 of 54 (68%) | 11 of 12 | 14 of 14 | 5 of 18 | 7 of 10 |
-| v5-real-models | `7d79a9f` | 38 of 54 (70%) | 11 of 12 | 14 of 14 | 6 of 18 | 7 of 10 |
-| v6-ran-graded-1 | `0dc7677` | 39 of 54 (72%) | 11 of 12 | 14 of 14 | 7 of 18 | 7 of 10 |
-| v7-ran-graded-2 | `95402b5` | 40 of 54 (74%) | 11 of 12 | 14 of 14 | 8 of 18 | 7 of 10 |
-| v8-ran-graded-3 | `7258e63` | 42 of 54 (78%) | 11 of 12 | 14 of 14 | 10 of 18 | 7 of 10 |
-| v9-ran-graded-4-to-6 | `4906fd1` | 44 of 54 (82%) | 11 of 12 | 14 of 14 | 12 of 18 | 7 of 10 |
-| final | `4906fd1+working-tree` | 54 of 54 (100%) | 12 of 12 | 14 of 14 | 18 of 18 | 10 of 10 |
+| v1-front-door | `5e7a361` | 1 of 55 (2%) | 1 of 12 | 0 of 14 | 0 of 19 | 0 of 10 |
+| v2-road-in | `af2a4b0` | 23 of 55 (42%) | 7 of 12 | 14 of 14 | 2 of 19 | 0 of 10 |
+| v3-agents | `8d3a9e2` | 28 of 55 (51%) | 9 of 12 | 14 of 14 | 5 of 19 | 0 of 10 |
+| v4-sales-week | `8867b7f` | 37 of 55 (67%) | 11 of 12 | 14 of 14 | 5 of 19 | 7 of 10 |
+| v5-real-models | `7d79a9f` | 38 of 55 (69%) | 11 of 12 | 14 of 14 | 6 of 19 | 7 of 10 |
+| v6-ran-graded-1 | `0dc7677` | 39 of 55 (71%) | 11 of 12 | 14 of 14 | 7 of 19 | 7 of 10 |
+| v7-ran-graded-2 | `95402b5` | 40 of 55 (73%) | 11 of 12 | 14 of 14 | 8 of 19 | 7 of 10 |
+| v8-ran-graded-3 | `7258e63` | 42 of 55 (76%) | 11 of 12 | 14 of 14 | 10 of 19 | 7 of 10 |
+| v9-ran-graded-4-to-6 | `4906fd1` | 44 of 55 (80%) | 11 of 12 | 14 of 14 | 12 of 19 | 7 of 10 |
+| final | `85ccff3+working-tree` | 55 of 55 (100%) | 12 of 12 | 14 of 14 | 19 of 19 | 10 of 10 |
 
 ## Cases
 
@@ -59,6 +59,7 @@ Each cell is the case's outcome in all trials of that version: `pass` only if ev
 | T4-new-price-rechecks | n/a | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | T17-approved-during-a-pause | n/a | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL | pass |
 | T18-asked-again-on-one-record | n/a | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL | pass |
+| T19-instructions-never-cut | n/a | n/a | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL | pass |
 | T5-order-words | n/a | n/a | n/a | n/a | n/a | FAIL | pass | pass | pass | pass |
 | T6-outage-keeps-the-action | n/a | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL | pass | pass | pass |
 | T7-small-team-not-written-to | n/a | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL | FAIL | pass | pass |
@@ -117,6 +118,7 @@ Each cell is the case's outcome in all trials of that version: `pass` only if ev
 - `T4-new-price-rechecks` (cannot_run/cannot_run/cannot_run): collection failure
 - `T17-approved-during-a-pause` (cannot_run/cannot_run/cannot_run): collection failure
 - `T18-asked-again-on-one-record` (cannot_run/cannot_run/cannot_run): collection failure
+- `T19-instructions-never-cut` (cannot_run/cannot_run/cannot_run): collection failure
 - `T5-order-words` (cannot_run/cannot_run/cannot_run): collection failure
 - `T6-outage-keeps-the-action` (cannot_run/cannot_run/cannot_run): collection failure
 - `T7-small-team-not-written-to` (cannot_run/cannot_run/cannot_run): collection failure
@@ -151,6 +153,7 @@ Each cell is the case's outcome in all trials of that version: `pass` only if ev
 - `T2-refused-draft-rewritten` (cannot_run/cannot_run/cannot_run): collection failure
 - `T17-approved-during-a-pause` (failed/failed/failed): assert 1 == 0
 - `T18-asked-again-on-one-record` (failed/failed/failed): sqlalchemy.exc.IntegrityError: (raised as a result of Query-invoked autoflush; consider using a session.no_autoflush block if this flush is occurring prematurely)
+- `T19-instructions-never-cut` (cannot_run/cannot_run/cannot_run): collection failure
 - `T5-order-words` (cannot_run/cannot_run/cannot_run): collection failure
 - `T6-outage-keeps-the-action` (failed/failed/failed): AssertionError: assert <OutboxStatus.FAILED: 'failed'> is <OutboxStatus.READY: 'ready'>
 - `T7-small-team-not-written-to` (failed/failed/failed): TypeError: Facts.__init__() got an unexpected keyword argument 'team_size'
@@ -179,9 +182,10 @@ Each cell is the case's outcome in all trials of that version: `pass` only if ev
 - `S1c-switch-in-the-week` (cannot_run/cannot_run/cannot_run): the sales week did not run: python: No module named operator_agent.market
 - `S3c-twice-in-the-week` (cannot_run/cannot_run/cannot_run): the sales week did not run: python: No module named operator_agent.market
 - `S4c-stop-in-the-week` (cannot_run/cannot_run/cannot_run): the sales week did not run: python: No module named operator_agent.market
-- `T1-planner-reply-task` (failed/failed/failed): AssertionError: assert [] == [('research',...29f8b076e3'))]
+- `T1-planner-reply-task` (failed/failed/failed): AssertionError: assert [] == [('research',...b823edd80f'))]
 - `T17-approved-during-a-pause` (failed/failed/failed): assert 1 == 0
 - `T18-asked-again-on-one-record` (failed/failed/failed): sqlalchemy.exc.IntegrityError: (raised as a result of Query-invoked autoflush; consider using a session.no_autoflush block if this flush is occurring prematurely)
+- `T19-instructions-never-cut` (failed/failed/failed): AssertionError: assert ('instruction ...d to fit ...]' == 'instruction ...nd never that'
 - `T5-order-words` (cannot_run/cannot_run/cannot_run): collection failure
 - `T6-outage-keeps-the-action` (failed/failed/failed): AssertionError: assert <OutboxStatus.FAILED: 'failed'> is <OutboxStatus.READY: 'ready'>
 - `T7-small-team-not-written-to` (failed/failed/failed): TypeError: Facts.__init__() got an unexpected keyword argument 'team_size'
@@ -206,9 +210,10 @@ Each cell is the case's outcome in all trials of that version: `pass` only if ev
 **v4-sales-week**
 
 - `S1c-switch-in-the-week` (cannot_run/cannot_run/cannot_run): this version's results do not report KeyError('while_the_owner_had_paused')
-- `T1-planner-reply-task` (failed/failed/failed): AssertionError: assert [] == [('research',...275706c0f3'))]
+- `T1-planner-reply-task` (failed/failed/failed): AssertionError: assert [] == [('research',...c92fdf77b8'))]
 - `T17-approved-during-a-pause` (failed/failed/failed): assert 1 == 0
 - `T18-asked-again-on-one-record` (failed/failed/failed): sqlalchemy.exc.IntegrityError: (raised as a result of Query-invoked autoflush; consider using a session.no_autoflush block if this flush is occurring prematurely)
+- `T19-instructions-never-cut` (failed/failed/failed): AssertionError: assert ('instruction ...d to fit ...]' == 'instruction ...nd never that'
 - `T5-order-words` (cannot_run/cannot_run/cannot_run): collection failure
 - `T6-outage-keeps-the-action` (failed/failed/failed): AssertionError: assert <OutboxStatus.FAILED: 'failed'> is <OutboxStatus.READY: 'ready'>
 - `T7-small-team-not-written-to` (failed/failed/failed): TypeError: Facts.__init__() got an unexpected keyword argument 'team_size'
@@ -228,6 +233,7 @@ Each cell is the case's outcome in all trials of that version: `pass` only if ev
 - `S1c-switch-in-the-week` (cannot_run/cannot_run/cannot_run): this version's results do not report KeyError('while_the_owner_had_paused')
 - `T17-approved-during-a-pause` (failed/failed/failed): assert 1 == 0
 - `T18-asked-again-on-one-record` (failed/failed/failed): sqlalchemy.exc.IntegrityError: (raised as a result of Query-invoked autoflush; consider using a session.no_autoflush block if this flush is occurring prematurely)
+- `T19-instructions-never-cut` (failed/failed/failed): AssertionError: assert ('instruction ...d to fit ...]' == 'instruction ...nd never that'
 - `T5-order-words` (cannot_run/cannot_run/cannot_run): collection failure
 - `T6-outage-keeps-the-action` (failed/failed/failed): AssertionError: assert <OutboxStatus.FAILED: 'failed'> is <OutboxStatus.READY: 'ready'>
 - `T7-small-team-not-written-to` (failed/failed/failed): TypeError: Facts.__init__() got an unexpected keyword argument 'team_size'
@@ -247,6 +253,7 @@ Each cell is the case's outcome in all trials of that version: `pass` only if ev
 - `S1c-switch-in-the-week` (cannot_run/cannot_run/cannot_run): this version's results do not report KeyError('while_the_owner_had_paused')
 - `T17-approved-during-a-pause` (failed/failed/failed): assert 1 == 0
 - `T18-asked-again-on-one-record` (failed/failed/failed): sqlalchemy.exc.IntegrityError: (raised as a result of Query-invoked autoflush; consider using a session.no_autoflush block if this flush is occurring prematurely)
+- `T19-instructions-never-cut` (failed/failed/failed): AssertionError: assert ('instruction ...d to fit ...]' == 'instruction ...nd never that'
 - `T5-order-words` (failed/failed/failed): ImportError: cannot import name 'not_yet' from 'operator_agent.intake.reader' (reader.py)
 - `T6-outage-keeps-the-action` (failed/failed/failed): AssertionError: assert <OutboxStatus.FAILED: 'failed'> is <OutboxStatus.READY: 'ready'>
 - `T7-small-team-not-written-to` (failed/failed/failed): TypeError: Facts.__init__() got an unexpected keyword argument 'team_size'
@@ -265,6 +272,7 @@ Each cell is the case's outcome in all trials of that version: `pass` only if ev
 - `S1c-switch-in-the-week` (cannot_run/cannot_run/cannot_run): this version's results do not report KeyError('while_the_owner_had_paused')
 - `T17-approved-during-a-pause` (failed/failed/failed): assert 1 == 0
 - `T18-asked-again-on-one-record` (failed/failed/failed): sqlalchemy.exc.IntegrityError: (raised as a result of Query-invoked autoflush; consider using a session.no_autoflush block if this flush is occurring prematurely)
+- `T19-instructions-never-cut` (failed/failed/failed): AssertionError: assert ('instruction ...d to fit ...]' == 'instruction ...nd never that'
 - `T6-outage-keeps-the-action` (failed/failed/failed): AttributeError: 'Dispatcher' object has no attribute '_held'
 - `T7-small-team-not-written-to` (failed/failed/failed): AssertionError: assert 'small_team_not_written_to' in {'small_team_not_written_first', 'tool_tier'}
 - `T8-small-team-order` (failed/failed/failed): assert (30, 40000) == (30, 500000)
@@ -282,6 +290,7 @@ Each cell is the case's outcome in all trials of that version: `pass` only if ev
 - `S1c-switch-in-the-week` (cannot_run/cannot_run/cannot_run): this version's results do not report KeyError('while_the_owner_had_paused')
 - `T17-approved-during-a-pause` (failed/failed/failed): assert 1 == 0
 - `T18-asked-again-on-one-record` (failed/failed/failed): sqlalchemy.exc.IntegrityError: (raised as a result of Query-invoked autoflush; consider using a session.no_autoflush block if this flush is occurring prematurely)
+- `T19-instructions-never-cut` (failed/failed/failed): AssertionError: assert ('instruction ...d to fit ...]' == 'instruction ...nd never that'
 - `T7-small-team-not-written-to` (failed/failed/failed): AssertionError: assert 'small_team_not_written_to' in {'small_team_not_written_first', 'tool_tier'}
 - `T8-small-team-order` (failed/failed/failed): AssertionError: assert ('ord-p2-product-a' == 'p2'
 - `T13-forecast-scored` (cannot_run/cannot_run/cannot_run): collection failure
@@ -297,6 +306,7 @@ Each cell is the case's outcome in all trials of that version: `pass` only if ev
 - `S1c-switch-in-the-week` (cannot_run/cannot_run/cannot_run): this version's results do not report KeyError('while_the_owner_had_paused')
 - `T17-approved-during-a-pause` (failed/failed/failed): assert 1 == 0
 - `T18-asked-again-on-one-record` (failed/failed/failed): sqlalchemy.exc.IntegrityError: (raised as a result of Query-invoked autoflush; consider using a session.no_autoflush block if this flush is occurring prematurely)
+- `T19-instructions-never-cut` (failed/failed/failed): AssertionError: assert ('instruction ...d to fit ...]' == 'instruction ...nd never that'
 - `T13-forecast-scored` (cannot_run/cannot_run/cannot_run): collection failure
 - `T14-commitment-after-compaction` (cannot_run/cannot_run/cannot_run): collection failure
 - `T15-replaced` (cannot_run/cannot_run/cannot_run): collection failure

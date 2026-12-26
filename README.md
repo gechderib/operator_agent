@@ -375,7 +375,8 @@ became of it) and `memory/week-N.json` (memory at the end of each week).
 | `runs/models-1` | models | First run on real models: 3 days, 8 teams, 49 calls, $0.75. See "What the first real run showed". |
 | `runs/models-2` | models | Second real run: stopped by the cost cap on day 5 of 7; 8 teams, 155 calls, $2.32. |
 | `runs/models-3` | models | Third real run: all 7 days, 8 teams, 205 calls, $1.97. Research and outreach on the cheaper model. |
-| `runs/final` | rules | **The submitted sales week.** Two products, the owner's pause on a busy day, a restart with work in flight, a second price change and a request to forget. 13 pilots, 96 messages, $0. Its traces and memory are in `traces/` and `memory/` at the top level. |
+| `runs/models-4` | models | Fourth real run, on the final code: 3 days, 8 teams, 92 calls, $0.51. The lead's full instructions reach the model; one planner task is compacted in flight. No reply arrived, so the conversation agent did not run. |
+| `runs/final` | rules | **The submitted sales week.** Two products, the owner's pause on a busy day, a restart with work in flight, a second price change and a request to forget. 13 pilots, 96 messages, $0. Its traces and memory are in `traces/` and `memory/` at the top level. `boundaries.json` counts, from the traces of three runs, what each agent was shown and wrote. |
 
 What run 1 showed and what changed before run 2:
 

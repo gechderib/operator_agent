@@ -1,11 +1,11 @@
 {
  "label": "v1-front-door",
  "commit": "5e7a361",
- "run_at": "2026-12-26T11:52:09+00:00",
+ "run_at": "2026-12-26T16:34:02+00:00",
  "k": 3,
- "cases": 54,
+ "cases": 55,
  "passed_all_k": 1,
- "pass_k": 0.019,
+ "pass_k": 0.018,
  "by_source": {
   "scenario": {
    "cases": 12,
@@ -16,7 +16,7 @@
    "passed_all_k": 0
   },
   "trace": {
-   "cases": 18,
+   "cases": 19,
    "passed_all_k": 0
   },
   "market": {
@@ -465,6 +465,20 @@
    "origin": "same failure as T17: an approved action sent back for review",
    "what": "An approved action caught by a new price before it left is asked about again, on the same approval record.",
    "check": "tests/integration/test_road_in.py::test_an_approved_action_caught_by_a_new_limit_is_asked_about_again",
+   "trials": [
+    "cannot_run",
+    "cannot_run",
+    "cannot_run"
+   ],
+   "passed_all_k": false,
+   "why_not": "collection failure"
+  },
+  {
+   "id": "T19-instructions-never-cut",
+   "source": "trace",
+   "origin": "runs/simhours/traces/graded-1.jsonl to graded-6.jsonl (context steps: the role part of the lead and of the conversation agent is marked shortened in every context)",
+   "what": "An agent's own instructions enter its context whole, whatever size its entry gives them.",
+   "check": "tests/unit/test_models.py::test_an_agents_own_instructions_are_never_cut_whatever_size_its_entry_gives",
    "trials": [
     "cannot_run",
     "cannot_run",

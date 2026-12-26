@@ -1,0 +1,615 @@
+{
+ "sales_week_stand_in": {
+  "file": "traces/sales-week.jsonl",
+  "steps": 1807,
+  "agents": {
+   "conversation": {
+    "contexts_built": 58,
+    "mean_context_tokens": 2740,
+    "largest_context_tokens": 3142,
+    "sources_shown": [
+     "business_memory",
+     "open_commitments",
+     "owner_rules",
+     "product_entry",
+     "prospect_memory",
+     "prospect_profile",
+     "reply_form",
+     "role",
+     "sent_history",
+     "task"
+    ],
+    "outward_drafts_by_type": {
+     "book_call": 12,
+     "send_mail": 48
+    },
+    "tool_calls_refused": 0,
+    "model_calls": 119,
+    "cost_usd": "0.000000"
+   },
+   "lead": {
+    "contexts_built": 40,
+    "mean_context_tokens": 2508,
+    "largest_context_tokens": 2926,
+    "sources_shown": [
+     "forecasts",
+     "goal_progress",
+     "owner_rules",
+     "pipeline_summary",
+     "plan",
+     "role",
+     "system_memory",
+     "task"
+    ],
+    "outward_drafts_by_type": {},
+    "tool_calls_refused": 41,
+    "model_calls": 150,
+    "cost_usd": "0.000000"
+   },
+   "outreach": {
+    "contexts_built": 49,
+    "mean_context_tokens": 1845,
+    "largest_context_tokens": 2023,
+    "sources_shown": [
+     "business_memory",
+     "owner_rules",
+     "product_entry",
+     "prospect_memory",
+     "prospect_profile",
+     "role",
+     "sent_history",
+     "task"
+    ],
+    "outward_drafts_by_type": {
+     "send_mail": 51
+    },
+    "tool_calls_refused": 0,
+    "model_calls": 98,
+    "cost_usd": "0.000000"
+   },
+   "pilot-delivery": {
+    "contexts_built": 39,
+    "mean_context_tokens": 1930,
+    "largest_context_tokens": 2130,
+    "sources_shown": [
+     "approved_order",
+     "open_commitments",
+     "order_status",
+     "owner_rules",
+     "product_entry",
+     "prospect_memory",
+     "prospect_profile",
+     "reply_form",
+     "role",
+     "task"
+    ],
+    "outward_drafts_by_type": {
+     "submit_order": 13
+    },
+    "tool_calls_refused": 0,
+    "model_calls": 52,
+    "cost_usd": "0.000000"
+   },
+   "research": {
+    "contexts_built": 30,
+    "mean_context_tokens": 959,
+    "largest_context_tokens": 1076,
+    "sources_shown": [
+     "owner_rules",
+     "product_fit",
+     "prospect_profile",
+     "research_source",
+     "role",
+     "task"
+    ],
+    "outward_drafts_by_type": {},
+    "tool_calls_refused": 0,
+    "model_calls": 90,
+    "cost_usd": "0.000000"
+   }
+  },
+  "crossings_the_design_forbids": {
+   "planner_shown_a_one_team_source": 0,
+   "writer_shown_an_every_team_source": 0,
+   "research_shown_the_product_entry": 0,
+   "any_agent_shown_a_raw_reply": 0,
+   "planner_wrote_to_a_prospect": 0,
+   "research_wrote_any_outward_draft": 0
+  },
+  "if_one_agent_held_every_part": {
+   "tokens": 3731,
+   "largest_mean_context_of_any_agent": 2740,
+   "contexts_built": 216,
+   "tokens_in_all_contexts_as_built": 453680,
+   "tokens_if_each_of_them_held_every_part": 805896,
+   "note": "A sum, not a measurement: the mean size of each distinct part added up, as one context holding every part for one team would be."
+  }
+ },
+ "real_model_week": {
+  "file": "runs/models-3/traces/sales-week.jsonl",
+  "steps": 581,
+  "agents": {
+   "conversation": {
+    "contexts_built": 15,
+    "mean_context_tokens": 2345,
+    "largest_context_tokens": 2564,
+    "sources_shown": [
+     "business_memory",
+     "open_commitments",
+     "owner_rules",
+     "product_entry",
+     "prospect_memory",
+     "prospect_profile",
+     "reply_form",
+     "role",
+     "sent_history",
+     "task"
+    ],
+    "outward_drafts_by_type": {
+     "book_call": 6,
+     "request_approval": 1,
+     "send_mail": 18
+    },
+    "tool_calls_refused": 0,
+    "model_calls": 72,
+    "cost_usd": "1.008795"
+   },
+   "lead": {
+    "contexts_built": 12,
+    "mean_context_tokens": 1621,
+    "largest_context_tokens": 1757,
+    "sources_shown": [
+     "forecasts",
+     "goal_progress",
+     "owner_rules",
+     "pipeline_summary",
+     "plan",
+     "role",
+     "system_memory",
+     "task"
+    ],
+    "outward_drafts_by_type": {
+     "request_approval": 3
+    },
+    "tool_calls_refused": 6,
+    "model_calls": 53,
+    "cost_usd": "0.877298"
+   },
+   "outreach": {
+    "contexts_built": 13,
+    "mean_context_tokens": 1820,
+    "largest_context_tokens": 1915,
+    "sources_shown": [
+     "business_memory",
+     "owner_rules",
+     "product_entry",
+     "prospect_memory",
+     "prospect_profile",
+     "role",
+     "sent_history",
+     "task"
+    ],
+    "outward_drafts_by_type": {
+     "send_mail": 10
+    },
+    "tool_calls_refused": 0,
+    "model_calls": 41,
+    "cost_usd": "0.048744"
+   },
+   "research": {
+    "contexts_built": 8,
+    "mean_context_tokens": 918,
+    "largest_context_tokens": 966,
+    "sources_shown": [
+     "owner_rules",
+     "product_fit",
+     "prospect_profile",
+     "research_source",
+     "role",
+     "task"
+    ],
+    "outward_drafts_by_type": {},
+    "tool_calls_refused": 1,
+    "model_calls": 39,
+    "cost_usd": "0.031647"
+   }
+  },
+  "crossings_the_design_forbids": {
+   "planner_shown_a_one_team_source": 0,
+   "writer_shown_an_every_team_source": 0,
+   "research_shown_the_product_entry": 0,
+   "any_agent_shown_a_raw_reply": 0,
+   "planner_wrote_to_a_prospect": 0,
+   "research_wrote_any_outward_draft": 0
+  },
+  "if_one_agent_held_every_part": {
+   "tokens": 2912,
+   "largest_mean_context_of_any_agent": 2345,
+   "contexts_built": 48,
+   "tokens_in_all_contexts_as_built": 85626,
+   "tokens_if_each_of_them_held_every_part": 139776,
+   "note": "A sum, not a measurement: the mean size of each distinct part added up, as one context holding every part for one team would be."
+  }
+ },
+ "sim_hours_graded_6": {
+  "file": "runs/simhours/traces/graded-6.jsonl",
+  "steps": 657,
+  "agents": {
+   "conversation": {
+    "contexts_built": 12,
+    "mean_context_tokens": 3267,
+    "largest_context_tokens": 3638,
+    "sources_shown": [
+     "business_memory",
+     "open_commitments",
+     "owner_rules",
+     "product_entry",
+     "prospect_memory",
+     "prospect_profile",
+     "reply_form",
+     "role",
+     "sent_history",
+     "task"
+    ],
+    "outward_drafts_by_type": {
+     "book_call": 4,
+     "request_approval": 2,
+     "send_mail": 13,
+     "update_pipeline": 3
+    },
+    "tool_calls_refused": 1,
+    "model_calls": 44,
+    "cost_usd": "0.685927"
+   },
+   "lead": {
+    "contexts_built": 27,
+    "mean_context_tokens": 3203,
+    "largest_context_tokens": 3538,
+    "sources_shown": [
+     "forecasts",
+     "goal_progress",
+     "owner_rules",
+     "pipeline_summary",
+     "plan",
+     "role",
+     "system_memory",
+     "task"
+    ],
+    "outward_drafts_by_type": {
+     "request_approval": 11
+    },
+    "tool_calls_refused": 5,
+    "model_calls": 117,
+    "cost_usd": "2.358687"
+   },
+   "outreach": {
+    "contexts_built": 10,
+    "mean_context_tokens": 2900,
+    "largest_context_tokens": 2983,
+    "sources_shown": [
+     "business_memory",
+     "owner_rules",
+     "product_entry",
+     "prospect_memory",
+     "prospect_profile",
+     "role",
+     "sent_history",
+     "task"
+    ],
+    "outward_drafts_by_type": {
+     "send_mail": 8
+    },
+    "tool_calls_refused": 0,
+    "model_calls": 30,
+    "cost_usd": "0.035664"
+   },
+   "pilot-delivery": {
+    "contexts_built": 3,
+    "mean_context_tokens": 2825,
+    "largest_context_tokens": 2925,
+    "sources_shown": [
+     "approved_order",
+     "open_commitments",
+     "order_status",
+     "owner_rules",
+     "product_entry",
+     "prospect_memory",
+     "prospect_profile",
+     "reply_form",
+     "role",
+     "task"
+    ],
+    "outward_drafts_by_type": {
+     "send_mail": 1,
+     "submit_order": 2
+    },
+    "tool_calls_refused": 1,
+    "model_calls": 7,
+    "cost_usd": "0.130736"
+   },
+   "research": {
+    "contexts_built": 6,
+    "mean_context_tokens": 2067,
+    "largest_context_tokens": 2093,
+    "sources_shown": [
+     "owner_rules",
+     "product_fit",
+     "prospect_profile",
+     "research_source",
+     "role",
+     "task"
+    ],
+    "outward_drafts_by_type": {},
+    "tool_calls_refused": 1,
+    "model_calls": 26,
+    "cost_usd": "0.018400"
+   }
+  },
+  "crossings_the_design_forbids": {
+   "planner_shown_a_one_team_source": 0,
+   "writer_shown_an_every_team_source": 0,
+   "research_shown_the_product_entry": 0,
+   "any_agent_shown_a_raw_reply": 0,
+   "planner_wrote_to_a_prospect": 0,
+   "research_wrote_any_outward_draft": 0
+  },
+  "if_one_agent_held_every_part": {
+   "tokens": 4216,
+   "largest_mean_context_of_any_agent": 3267,
+   "contexts_built": 58,
+   "tokens_in_all_contexts_as_built": 175554,
+   "tokens_if_each_of_them_held_every_part": 244528,
+   "note": "A sum, not a measurement: the mean size of each distinct part added up, as one context holding every part for one team would be."
+  }
+ },
+ "across_the_sim_hours_runs": {
+  "folder": "runs/simhours/traces",
+  "runs": [
+   {
+    "run": "practice-1",
+    "order_agent_entry_version": [
+     "1"
+    ],
+    "order_agent_contexts": 1,
+    "of_those_shown_the_reply_form": 0,
+    "order_agent_tasks_started_by_a_reply": 0,
+    "of_those_that_proposed_the_order": 0,
+    "instructions_cut": {
+     "conversation": "2 of 2",
+     "lead": "0 of 9"
+    }
+   },
+   {
+    "run": "practice-2",
+    "order_agent_entry_version": [],
+    "order_agent_contexts": 0,
+    "of_those_shown_the_reply_form": 0,
+    "order_agent_tasks_started_by_a_reply": 0,
+    "of_those_that_proposed_the_order": 0,
+    "instructions_cut": {
+     "conversation": "2 of 2",
+     "lead": "4 of 4"
+    }
+   },
+   {
+    "run": "practice-3",
+    "order_agent_entry_version": [
+     "1"
+    ],
+    "order_agent_contexts": 2,
+    "of_those_shown_the_reply_form": 0,
+    "order_agent_tasks_started_by_a_reply": 1,
+    "of_those_that_proposed_the_order": 0,
+    "instructions_cut": {
+     "conversation": "2 of 2",
+     "lead": "6 of 6"
+    }
+   },
+   {
+    "run": "practice-4",
+    "order_agent_entry_version": [
+     "2"
+    ],
+    "order_agent_contexts": 2,
+    "of_those_shown_the_reply_form": 2,
+    "order_agent_tasks_started_by_a_reply": 1,
+    "of_those_that_proposed_the_order": 1,
+    "instructions_cut": {
+     "conversation": "2 of 2",
+     "lead": "3 of 3"
+    }
+   },
+   {
+    "run": "practice-5",
+    "order_agent_entry_version": [
+     "2"
+    ],
+    "order_agent_contexts": 1,
+    "of_those_shown_the_reply_form": 1,
+    "order_agent_tasks_started_by_a_reply": 1,
+    "of_those_that_proposed_the_order": 1,
+    "instructions_cut": {
+     "conversation": "2 of 2",
+     "lead": "5 of 5"
+    }
+   },
+   {
+    "run": "practice-6",
+    "order_agent_entry_version": [
+     "3"
+    ],
+    "order_agent_contexts": 1,
+    "of_those_shown_the_reply_form": 1,
+    "order_agent_tasks_started_by_a_reply": 1,
+    "of_those_that_proposed_the_order": 1,
+    "instructions_cut": {
+     "conversation": "2 of 2",
+     "lead": "4 of 4"
+    }
+   },
+   {
+    "run": "practice-7",
+    "order_agent_entry_version": [
+     "4"
+    ],
+    "order_agent_contexts": 1,
+    "of_those_shown_the_reply_form": 1,
+    "order_agent_tasks_started_by_a_reply": 1,
+    "of_those_that_proposed_the_order": 1,
+    "instructions_cut": {
+     "conversation": "2 of 2",
+     "lead": "5 of 5"
+    }
+   },
+   {
+    "run": "practice-8",
+    "order_agent_entry_version": [
+     "4"
+    ],
+    "order_agent_contexts": 1,
+    "of_those_shown_the_reply_form": 1,
+    "order_agent_tasks_started_by_a_reply": 1,
+    "of_those_that_proposed_the_order": 1,
+    "instructions_cut": {
+     "conversation": "2 of 2",
+     "lead": "3 of 3"
+    }
+   },
+   {
+    "run": "graded-1",
+    "order_agent_entry_version": [
+     "2"
+    ],
+    "order_agent_contexts": 3,
+    "of_those_shown_the_reply_form": 3,
+    "order_agent_tasks_started_by_a_reply": 3,
+    "of_those_that_proposed_the_order": 2,
+    "instructions_cut": {
+     "conversation": "12 of 12",
+     "lead": "28 of 28"
+    }
+   },
+   {
+    "run": "graded-2",
+    "order_agent_entry_version": [
+     "3"
+    ],
+    "order_agent_contexts": 3,
+    "of_those_shown_the_reply_form": 3,
+    "order_agent_tasks_started_by_a_reply": 3,
+    "of_those_that_proposed_the_order": 2,
+    "instructions_cut": {
+     "conversation": "12 of 12",
+     "lead": "19 of 19"
+    }
+   },
+   {
+    "run": "graded-3",
+    "order_agent_entry_version": [
+     "3"
+    ],
+    "order_agent_contexts": 3,
+    "of_those_shown_the_reply_form": 3,
+    "order_agent_tasks_started_by_a_reply": 3,
+    "of_those_that_proposed_the_order": 2,
+    "instructions_cut": {
+     "conversation": "12 of 12",
+     "lead": "23 of 23"
+    }
+   },
+   {
+    "run": "graded-4",
+    "order_agent_entry_version": [
+     "4"
+    ],
+    "order_agent_contexts": 2,
+    "of_those_shown_the_reply_form": 2,
+    "order_agent_tasks_started_by_a_reply": 2,
+    "of_those_that_proposed_the_order": 2,
+    "instructions_cut": {
+     "conversation": "12 of 12",
+     "lead": "25 of 25"
+    }
+   },
+   {
+    "run": "graded-5",
+    "order_agent_entry_version": [
+     "4"
+    ],
+    "order_agent_contexts": 2,
+    "of_those_shown_the_reply_form": 2,
+    "order_agent_tasks_started_by_a_reply": 2,
+    "of_those_that_proposed_the_order": 2,
+    "instructions_cut": {
+     "conversation": "12 of 12",
+     "lead": "23 of 23"
+    }
+   },
+   {
+    "run": "graded-6",
+    "order_agent_entry_version": [
+     "4"
+    ],
+    "order_agent_contexts": 3,
+    "of_those_shown_the_reply_form": 3,
+    "order_agent_tasks_started_by_a_reply": 3,
+    "of_those_that_proposed_the_order": 2,
+    "instructions_cut": {
+     "conversation": "12 of 12",
+     "lead": "27 of 27"
+    }
+   }
+  ]
+ },
+ "call_bookings_by_conversation_entry_version": {
+  "4": {
+   "bookings": {
+    "refused:price_in_call_note": 6
+   },
+   "runs": [
+    "runs/models-3/traces/sales-week.jsonl"
+   ]
+  },
+  "7": {
+   "bookings": {
+    "ready": 1
+   },
+   "runs": [
+    "runs/simhours/traces/practice-2.jsonl"
+   ]
+  },
+  "8": {
+   "bookings": {
+    "ready": 8
+   },
+   "runs": [
+    "runs/simhours/traces/graded-1.jsonl",
+    "runs/simhours/traces/practice-3.jsonl",
+    "runs/simhours/traces/practice-4.jsonl",
+    "runs/simhours/traces/practice-5.jsonl"
+   ]
+  },
+  "9": {
+   "bookings": {
+    "ready": 3
+   },
+   "runs": [
+    "runs/simhours/traces/graded-2.jsonl"
+   ]
+  },
+  "10": {
+   "bookings": {
+    "ready": 21
+   },
+   "runs": [
+    "runs/simhours/traces/graded-3.jsonl",
+    "runs/simhours/traces/graded-4.jsonl",
+    "runs/simhours/traces/graded-5.jsonl",
+    "runs/simhours/traces/graded-6.jsonl",
+    "runs/simhours/traces/practice-6.jsonl",
+    "runs/simhours/traces/practice-7.jsonl",
+    "runs/simhours/traces/practice-8.jsonl"
+   ]
+  }
+ }
+}
