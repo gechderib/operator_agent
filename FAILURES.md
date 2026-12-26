@@ -48,7 +48,7 @@ transaction that claims an action for sending. There is no copy of it to go stal
 
 S1c is `n/a` before the final version because earlier sales weeks did not report what left
 during the pause. When the final week first measured it, with the pause on a busy day, the
-run crashed: see failure 9 below.
+run crashed: see failure 11 below.
 
 ### 2. Yesterday's proof
 
